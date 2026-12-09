@@ -1,7 +1,7 @@
 import contextvars
 import time
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, exc
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import DATABASE_URL
@@ -10,8 +10,30 @@ _is_sqlite = DATABASE_URL.startswith("sqlite")
 engine = create_engine(
     DATABASE_URL,
     connect_args={"check_same_thread": False} if _is_sqlite else {},
-    pool_pre_ping=True,
+    pool_recycle=1800,
 )
+
+# A connection is tested before use only when it sat idle for a while (the database may have slept and dropped it).
+# Testing on every checkout (pool_pre_ping) cost one extra network round trip on every request.
+IDLE_PING_SECONDS = 60
+
+
+@event.listens_for(engine, "checkin")
+def _mark_idle(dbapi_conn, conn_rec):
+    conn_rec.info["idle_since"] = time.monotonic()
+
+
+@event.listens_for(engine, "checkout")
+def _ping_if_idle(dbapi_conn, conn_rec, conn_proxy):
+    since = conn_rec.info.get("idle_since")
+    if since is None or time.monotonic() - since < IDLE_PING_SECONDS:
+        return
+    try:
+        cur = dbapi_conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+    except Exception as e:                       # dead connection: the pool drops it and opens a fresh one
+        raise exc.DisconnectionError() from e
 
 if _is_sqlite:
     @event.listens_for(engine, "connect")
