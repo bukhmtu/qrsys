@@ -150,3 +150,17 @@ class EmptyDrafts(ApiTest):
         self.assertEqual(self.c.get("/api/changes").status_code, 401)
         chain = self.get("/meta")["chains"]["receipt"][0]
         self.assertIn("corr_account", chain["requires"])
+
+
+class FastClient(ApiTest):
+    def test_versioned_assets_cached_for_a_year(self):
+        from app.main import BUILD
+        page = self.c.get("/")
+        self.assertEqual(page.headers["cache-control"], "no-cache")
+        self.assertIn(f'/assets/v/{BUILD}/js/app.js', page.text)
+        self.assertIn('rel="modulepreload"', page.text)
+        r = self.c.get(f"/assets/v/{BUILD}/js/app.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("immutable", r.headers["cache-control"])
+        self.assertIn("javascript", r.headers["content-type"])
+        self.assertEqual(self.c.get(f"/assets/v/{BUILD}/../backend/app/config.py").status_code, 404)

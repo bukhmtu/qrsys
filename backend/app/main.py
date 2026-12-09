@@ -1,19 +1,21 @@
 """QRSYS — electronic material accounting. FastAPI application (JSON API + static web client)."""
 from __future__ import annotations
 
+import hashlib
+import mimetypes
 import os
 from datetime import date
 from decimal import Decimal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from . import assets, eimzo, fixed_assets, forms, importer, live, migrate, orgs, reports, system, users
+from . import assets, eimzo, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
@@ -32,8 +34,11 @@ if CORS_ORIGINS:
 @app.middleware("http")
 async def _headers(request: Request, call_next):
     resp = await call_next(request)
-    if not request.url.path.startswith("/api/"):           # the page and its scripts/styles
-        resp.headers["Cache-Control"] = "no-cache"          # revalidate via ETag so deploys show up at once
+    path = request.url.path
+    if path.startswith("/assets/v/"):                      # versioned scripts/styles: the URL changes with the code
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif not path.startswith("/api/"):                     # the page itself: always fresh, so deploys show at once
+        resp.headers["Cache-Control"] = "no-cache"
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -50,7 +55,9 @@ app.include_router(orgs.router)
 
 @app.on_event("startup")
 def _startup() -> None:
+    keepawake.start()
     migrate.upgrade(engine, Base)
+    users.reseal_passwords_in_background()
     with SessionLocal() as db:
         if os.getenv("QRSYS_SEED", "demo") != "none":   # "none": an empty server, nodes are set up by superadmin
             seed(db)
@@ -868,6 +875,42 @@ def health():
 
 # ------------------------------------------------------------------ web client
 
+# Speed: every script and style is served under /assets/v/<build>/..., where <build> is a fingerprint of the
+# whole web client, and cached by the browser for a year. A deploy changes the fingerprint, so the page (never
+# cached) points at new URLs. The page also lists every module up front (modulepreload), so the browser fetches
+# them all at once instead of discovering them import by import.
+def _fingerprint() -> str:
+    h = hashlib.sha1()
+    for f in sorted(FRONTEND_DIR.rglob("*")):
+        if f.is_file():
+            h.update(f.relative_to(FRONTEND_DIR).as_posix().encode())
+            h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
+BUILD = _fingerprint()
+mimetypes.add_type("text/javascript", ".js")          # some Windows setups map .js to text/plain
+
+
+def _index_html() -> str:
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8").replace('"/assets/', f'"/assets/v/{BUILD}/')
+    mods = sorted(p.relative_to(FRONTEND_DIR).as_posix() for p in (FRONTEND_DIR / "js").rglob("*.js")
+                  if "vendor" not in p.parts)
+    preload = "".join(f'\n  <link rel="modulepreload" href="/assets/v/{BUILD}/{m}">' for m in mods)
+    return html.replace("</head>", f"{preload}\n</head>", 1)
+
+
+INDEX_HTML = _index_html()
+
+
+@app.get("/assets/v/{build}/{path:path}", include_in_schema=False)
+def versioned_asset(build: str, path: str):
+    f = (FRONTEND_DIR / path).resolve()
+    if not f.is_file() or FRONTEND_DIR.resolve() not in f.parents:
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
 app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
 
 
@@ -875,4 +918,4 @@ app.mount("/assets", StaticFiles(directory=FRONTEND_DIR), name="assets")
 def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
-    return FileResponse(FRONTEND_DIR / "index.html")
+    return HTMLResponse(INDEX_HTML)

@@ -66,3 +66,21 @@ class Organizations(ApiTest):
         self.assertEqual(client.post("/api/auth/login", json={"username": "smq.admin", "password": "smq.admin1"})
                          .status_code, 200)
         self.assertIn("Authorization", auth("smq.admin"))
+
+
+class CopiedPasswords(ApiTest):
+    default_user = "admin"
+
+    def test_copies_from_another_server_are_restored(self):
+        from app.db import SessionLocal
+        from app.models import User
+        from app.users import reseal_passwords
+        from sqlalchemy import select
+        uid = next(u["id"] for u in self.get("/users") if u["username"] == "rahbar")
+        with SessionLocal() as db:
+            db.scalar(select(User).where(User.id == uid)).password_enc = "sealed-with-another-key"
+            db.commit()
+        self.get(f"/users/{uid}/password", status=404)
+        with SessionLocal() as db:
+            self.assertGreaterEqual(reseal_passwords(db), 1)
+        self.assertEqual(self.get(f"/users/{uid}/password")["password"], "rahbar1")

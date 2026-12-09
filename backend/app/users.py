@@ -541,3 +541,38 @@ def import_users(db: Session, admin: User, rows: list[list[str]], commit: bool) 
     summary = {"new": len(new_rows), "existing": sum(p["state"] == "exists" for p in preview),
                "errors": sum(p["state"] == "error" for p in preview)}
     return {"summary": summary, "preview": preview, "problems": problems, "new_nomenclature": [], "created": created}
+
+
+
+def reseal_passwords(db: Session) -> int:
+    """Stored passwords are encrypted with this server's SECRET_KEY. Data copied from another server (deploy/
+    copy_db.py) carries copies the new key cannot open, so the administrator could not view those passwords.
+    With a password pattern, such a copy is restored when the account still has its initial password (checked
+    against the hash). Returns how many were restored."""
+    from .security import verify_password
+    fixed = 0
+    for u in db.scalars(select(User).where(User.password_enc.is_not(None))).all():
+        if unseal(u.password_enc) is not None:
+            continue
+        initial = initial_password(u.username)
+        if verify_password(initial, u.password_hash):
+            u.password_enc = seal(initial)
+            db.commit()
+            fixed += 1
+    return fixed
+
+
+def reseal_passwords_in_background() -> None:
+    """reseal_passwords at startup, in a thread: the hash check is slow on purpose. Once fixed, nothing to do."""
+    if not PASSWORD_PATTERN:
+        return
+    import threading
+    from .db import SessionLocal
+
+    def work():
+        try:
+            with SessionLocal() as db:
+                reseal_passwords(db)
+        except Exception:                       # never disturb the server: the next start tries again
+            pass
+    threading.Thread(target=work, daemon=True, name="reseal-passwords").start()

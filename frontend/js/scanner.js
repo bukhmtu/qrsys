@@ -16,7 +16,7 @@ function loadJsQR() {
   if (window.jsQR) return Promise.resolve(window.jsQR);
   jsqrPromise ??= new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "/assets/js/vendor/jsQR.js";
+    s.src = new URL("./vendor/jsQR.js", import.meta.url).href;     // same (cached) build as this module
     s.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error("jsQR")));
     s.onerror = () => { jsqrPromise = null; reject(new Error("jsQR")); };
     document.head.appendChild(s);

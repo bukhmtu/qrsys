@@ -279,12 +279,14 @@ async function route({ silent = false } = {}) {
   }
   if (!session.user) {
     try {
-      const me = await api("/auth/me");
+      // one round trip instead of three: who I am, the reference data and my queue are fetched together
+      const [me, meta] = await Promise.all([api("/auth/me"), api("/meta")]);
       session.user = me.user;
       session.org = me.org;
-      session.meta = await api("/meta");
+      session.meta = meta;
       if (session.user.must_change_password) { renderForcedChange(); return; }
-      queueCount = ["admin", "superadmin"].includes(session.user.role) ? 0 : (await api("/documents?mine=true")).length;
+      queueCount = 0;
+      if (!["admin", "superadmin"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
     } catch { renderLogin(); return; }
   }
   if (session.user.role === "admin" && path === "/") { location.hash = "#/system"; return; }   // the admin's home
