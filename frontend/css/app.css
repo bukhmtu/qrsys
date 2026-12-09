@@ -275,7 +275,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field label { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
 .field .val { font-weight: 500; min-height: 20px; overflow-wrap: anywhere; }
-.field .val.empty { color: var(--text-3); font-weight: 400; }
+.field .val.empty { color: var(--text-3); font-weight: 400; padding: 0; text-align: left; }   /* not the big ".empty" placeholder */
 .field.req label::after { content: "*"; color: var(--red); }
 .field.missing .val, .field.missing .input { color: var(--red); }
 .field.missing .input { border-color: var(--red); }
