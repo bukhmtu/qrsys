@@ -153,6 +153,7 @@ function renderShell(path) {
         </div>
       </div>
     </aside>
+    <div class="scrim" id="scrim"></div>
     <main class="main">
       <header class="topbar glass">
         <button class="iconbtn menu-btn" id="menu">${icon("menu")}</button>
@@ -171,7 +172,10 @@ function renderShell(path) {
     const m = modal(`<h2>${esc(t("pw_title"))}</h2>${passwordForm(false)}`);
     wirePasswordForm(m.el, false, () => { m.close(); toast(t("pw_changed"), "ok"); });
   });
-  app.querySelector("#menu").addEventListener("click", () => app.querySelector("#sidebar").classList.toggle("open"));
+  // phone: the menu slides over the page; a tap outside it (on the dimmed page) or Esc closes it
+  const side = app.querySelector("#sidebar");
+  app.querySelector("#menu").addEventListener("click", () => side.classList.toggle("open"));
+  app.querySelector("#scrim").addEventListener("click", () => side.classList.remove("open"));
   app.querySelectorAll(".nav a").forEach((a) => a.addEventListener("click", () => app.querySelector("#sidebar").classList.remove("open")));
   app.querySelector("#gsearch").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.value.trim()) location.hash = `#/docs/all?q=${encodeURIComponent(e.target.value.trim())}`;
@@ -359,4 +363,7 @@ setInterval(poll, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 window.addEventListener("hashchange", onHashChange);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !document.getElementById("modal-root")?.children.length) document.getElementById("sidebar")?.classList.remove("open");
+});
 route();
