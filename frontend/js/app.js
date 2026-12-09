@@ -51,23 +51,64 @@ function parseHash() {
 }
 
 // ---------- login
-function renderLogin(errorMsg = "") {
-  app.innerHTML = `
-  <div class="login-wrap">
-    <div class="login glass">
-      <div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>
-      <h1>${esc(t("login_title"))}</h1>
-      <div class="muted">${esc(t("login_sub"))}</div>
-      <form id="login-form" autocomplete="on">
-        <div class="field"><label for="u">${esc(t("username"))}</label><input class="input" id="u" name="username" autocomplete="username" required></div>
-        <div class="field"><label for="p">${esc(t("password"))}</label><input class="input" id="p" name="password" type="password" autocomplete="current-password" required></div>
-        ${errorMsg ? `<div class="check error"><span class="dot"></span><span>${esc(errorMsg)}</span></div>` : ""}
-        <button class="btn primary" type="submit">${esc(t("login"))}</button>
-      </form>
-      <div class="foot">${langSeg()}${themeBtn()}</div>
-    </div>
+// the sign-in screens: a dark green panel about the system on the left, the form on the right (panel hidden on phones)
+const railArt = () => `<svg class="auth-art" viewBox="0 0 760 900" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+  <path d="M-40 760C140 700 220 560 360 520S600 420 820 160" stroke="#7fdcc2" stroke-opacity=".35" stroke-width="18"/>
+  <path d="M-40 760C140 700 220 560 360 520S600 420 820 160" stroke="#0f3b38" stroke-width="10" stroke-dasharray="2 22"/>
+  <path d="M-40 860C200 820 300 700 470 690S700 640 820 520" stroke="#7fdcc2" stroke-opacity=".18" stroke-width="10"/>
+  <circle cx="360" cy="520" r="11" fill="#7fdcc2"/><circle class="auth-pulse" cx="360" cy="520" r="24" stroke="#7fdcc2" stroke-opacity=".4" stroke-width="2"/>
+  <circle cx="590" cy="380" r="8" fill="#fff" fill-opacity=".85"/><circle cx="170" cy="690" r="8" fill="#fff" fill-opacity=".85"/><circle cx="470" cy="690" r="6" fill="#fff" fill-opacity=".5"/>
+</svg>`;
+const brandBlock = () => `<div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>`;
+function authShell(inner) {
+  const feats = [["doc", "lg_f1"], ["pen", "lg_f2"], ["qr", "lg_f3"]];
+  return `
+  <div class="auth">
+    <section class="auth-hero">
+      ${railArt()}
+      ${brandBlock()}
+      <div class="auth-pitch">
+        <div class="auth-kicker">${esc(t("lg_kicker"))}</div>
+        <h2>${esc(t("lg_head"))}</h2>
+        <p>${esc(t("lg_text"))}</p>
+        <ul class="auth-feats">${feats.map(([ic, k]) => `<li><span>${icon(ic)}</span><div><b>${esc(t(k))}</b><small>${esc(t(k + "_s"))}</small></div></li>`).join("")}</ul>
+      </div>
+      <div class="auth-note">QRSYS · ${esc(t("login_sub"))}</div>
+    </section>
+    <section class="auth-main">
+      <div class="auth-top">${brandBlock()}<div class="auth-tools">${langSeg()}${themeBtn()}</div></div>
+      <div class="auth-box">${inner}</div>
+      <div class="auth-foot">${esc(t("lg_forgot"))}</div>
+    </section>
   </div>`;
+}
+
+const arrowRight = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+
+function renderLogin(errorMsg = "") {
+  const keep = { u: app.querySelector("#u")?.value || "" };
+  app.innerHTML = authShell(`
+      <h1>${esc(t("welcome"))}</h1>
+      <p class="auth-sub">${esc(t("lg_hint"))}</p>
+      <form id="login-form" autocomplete="on">
+        <div class="field"><label for="u">${esc(t("username"))}</label>
+          <div class="ifield">${icon("users")}<input class="input" id="u" name="username" autocomplete="username" value="${esc(keep.u)}" required></div></div>
+        <div class="field"><label for="p">${esc(t("password"))}</label>
+          <div class="ifield">${icon("lock")}<input class="input" id="p" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="ifield-eye" data-eye aria-label="${esc(t("lg_show_pw"))}" aria-pressed="false">${icon("eye")}</button></div></div>
+        ${errorMsg ? `<div class="check error"><span class="dot"></span><span>${esc(errorMsg)}</span></div>` : ""}
+        <button class="btn primary auth-go" type="submit">${esc(t("login"))}${arrowRight}</button>
+      </form>`);
   wireCommon(app, () => renderLogin());
+  const pw = app.querySelector("#p");
+  app.querySelector("[data-eye]").addEventListener("click", (e) => {
+    const show = pw.type === "password";
+    pw.type = show ? "text" : "password";
+    e.currentTarget.innerHTML = icon(show ? "eyeoff" : "eye");
+    e.currentTarget.setAttribute("aria-pressed", String(show));
+    pw.focus();
+  });
+  (keep.u ? pw : app.querySelector("#u")).focus();
   app.querySelector("#login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -222,17 +263,11 @@ function wirePasswordForm(root, forced, done) {
 
 function renderForcedChange() {
   const u = session.user;
-  app.innerHTML = `
-  <div class="login-wrap">
-    <div class="login glass">
-      <div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>
+  app.innerHTML = authShell(`
       <h1>${esc(t("pw_title"))}</h1>
-      <div class="muted">${esc(t("pw_forced"))}</div>
-      <div class="check info" style="margin-top:12px"><span class="dot"></span><span><b>${esc(u.full_name)}</b> · <span class="code">${esc(u.username)}</span></span></div>
-      ${passwordForm(true)}
-      <div class="foot">${langSeg()}${themeBtn()}</div>
-    </div>
-  </div>`;
+      <p class="auth-sub">${esc(t("pw_forced"))}</p>
+      <div class="check info" style="margin-top:14px"><span class="dot"></span><span><b>${esc(u.full_name)}</b> · <span class="code">${esc(u.username)}</span></span></div>
+      ${passwordForm(true)}`);
   wireCommon(app, () => renderForcedChange());
   wirePasswordForm(app, true, () => { session.user = null; toast(t("pw_changed"), "ok"); route(); });
 }
