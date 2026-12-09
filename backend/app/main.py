@@ -57,13 +57,13 @@ app.include_router(orgs.router)
 def _startup() -> None:
     keepawake.start()
     migrate.upgrade(engine, Base)
-    users.reseal_passwords_in_background()
     with SessionLocal() as db:
         if os.getenv("QRSYS_SEED", "demo") != "none":   # "none": an empty server, nodes are set up by superadmin
             seed(db)
         orgs.ensure_platform(db)              # the platform administrator who sets up the railway nodes
         ledger.backfill_unit_moves(db)        # stations get what was issued to them before they had a balance
         assets.move_photos_to_db(db)          # photos live in the database (hosts may have no lasting disk)
+    users.reseal_passwords_in_background()
 
 
 @app.exception_handler(wf.WorkflowError)
@@ -872,7 +872,7 @@ async def import_file(kind: str, request: Request, file: UploadFile = File(...),
 def health():
     # key: a one-way fingerprint of the encryption key (tells two servers' keys apart, reveals nothing of it);
     # reseal: state of the startup re-encryption of copied passwords (users.reseal_passwords_in_background)
-    return {"ok": True, "key": security.key_id(), "reseal": users.RESEAL_STATE}
+    return {"ok": True, "db": engine.dialect.name, "key": security.key_id(), "reseal": users.RESEAL_STATE}
 
 
 # ------------------------------------------------------------------ web client
