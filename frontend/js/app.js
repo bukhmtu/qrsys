@@ -52,20 +52,62 @@ function parseHash() {
 
 // ---------- login
 // the sign-in screens: a dark green panel about the system on the left, the form on the right (panel hidden on phones)
-const railArt = () => `<svg class="auth-art" viewBox="0 0 760 900" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
-  <path d="M-40 760C140 700 220 560 360 520S600 420 820 160" stroke="#7fdcc2" stroke-opacity=".35" stroke-width="18"/>
-  <path d="M-40 760C140 700 220 560 360 520S600 420 820 160" stroke="#0f3b38" stroke-width="10" stroke-dasharray="2 22"/>
-  <path d="M-40 860C200 820 300 700 470 690S700 640 820 520" stroke="#7fdcc2" stroke-opacity=".18" stroke-width="10"/>
-  <circle cx="360" cy="520" r="11" fill="#7fdcc2"/><circle class="auth-pulse" cx="360" cy="520" r="24" stroke="#7fdcc2" stroke-opacity=".4" stroke-width="2"/>
-  <circle cx="590" cy="380" r="8" fill="#fff" fill-opacity=".85"/><circle cx="170" cy="690" r="8" fill="#fff" fill-opacity=".85"/><circle cx="470" cy="690" r="6" fill="#fff" fill-opacity=".5"/>
+// the sign-in panel's picture: a QR code whose modules shimmer, a scanner frame and a sweeping scan line,
+// over a faint rail track with a parcel travelling along it. Built once from a fixed seed, so it is the same every time.
+let qrArtCache = "";
+function qrArt() {
+  if (qrArtCache) return qrArtCache;
+  const N = 25, M = 13, X0 = 410, Y0 = 285;                  // modules, module size, top-left in the 760x900 box
+  let seed = 20261209;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const inFinder = (r, c) => (r < 8 && c < 8) || (r < 8 && c >= N - 8) || (r >= N - 8 && c < 8);
+  const inAlign = (r, c) => r >= 16 && r <= 20 && c >= 16 && c <= 20;
+  const groups = ["", "", "", ""];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (inFinder(r, c) || inAlign(r, c)) continue;
+    const on = r === 6 || c === 6 ? (r + c) % 2 === 0 : rnd() < 0.47;
+    if (on) groups[Math.floor(rnd() * 4)] += `M${X0 + c * M + 1.5} ${Y0 + r * M + 1.5}h${M - 3}v${M - 3}h-${M - 3}z`;
+  }
+  const finder = (r, c) => {
+    const x = X0 + c * M, y = Y0 + r * M;
+    return `<rect x="${x + M / 2}" y="${y + M / 2}" width="${6 * M}" height="${6 * M}" rx="12" stroke-width="${M}"/><rect x="${x + 2 * M + 1.5}" y="${y + 2 * M + 1.5}" width="${3 * M - 3}" height="${3 * M - 3}" rx="7" fill="#fff" stroke="none"/>`;
+  };
+  const S = N * M, P = 30, fx = X0 - P, fy = Y0 - P, fs = S + 2 * P, k = 46;   // scanner frame
+  const corner = (d) => `<path d="${d}" />`;
+  const track = "M-40 800C160 760 260 650 420 640S690 600 820 470";
+  qrArtCache = `<svg class="auth-art" viewBox="0 0 760 900" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="qa-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fdcc2" stop-opacity="0"/><stop offset=".85" stop-color="#7fdcc2" stop-opacity=".35"/><stop offset="1" stop-color="#c9fff0"/></linearGradient>
+    <radialGradient id="qa-glow"><stop offset="0" stop-color="#7fdcc2" stop-opacity=".28"/><stop offset="1" stop-color="#7fdcc2" stop-opacity="0"/></radialGradient>
+    <clipPath id="qa-clip"><rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22"/></clipPath>
+  </defs>
+  <circle cx="${X0 + S / 2}" cy="${Y0 + S / 2}" r="330" fill="url(#qa-glow)"/>
+  <path d="${track}" stroke="#7fdcc2" stroke-opacity=".16" stroke-width="16"/>
+  <path d="${track}" stroke="#0f3b38" stroke-opacity=".7" stroke-width="8" stroke-dasharray="2 20"/>
+  <circle r="6" fill="#c9fff0"><animateMotion dur="9s" repeatCount="indefinite" path="${track}"/></circle>
+  <g class="qa-code" transform="rotate(-8 ${X0 + S / 2} ${Y0 + S / 2})">
+    <rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22" fill="#0b2e2b" fill-opacity=".45" stroke="#7fdcc2" stroke-opacity=".14"/>
+    ${groups.map((d, i) => `<path class="qa-m qa-m${i}" d="${d}" fill="#7fdcc2"/>`).join("")}
+    <g stroke="#fff" stroke-opacity=".7">${finder(0, 0)}${finder(0, N - 7)}${finder(N - 7, 0)}</g>
+    <rect x="${X0 + 16 * M + 1.5}" y="${Y0 + 16 * M + 1.5}" width="${5 * M - 3}" height="${5 * M - 3}" rx="7" stroke="#fff" stroke-opacity=".7" stroke-width="5"/>
+    <rect x="${X0 + 18 * M + 1.5}" y="${Y0 + 18 * M + 1.5}" width="${M - 3}" height="${M - 3}" rx="3" fill="#fff"/>
+    <g clip-path="url(#qa-clip)"><rect class="qa-scan" x="${fx}" y="${fy - 90}" width="${fs}" height="90" fill="url(#qa-scan)"/></g>
+    <g stroke="#7fdcc2" stroke-width="5" stroke-linecap="round" class="qa-frame">
+      ${corner(`M${fx - 18} ${fy - 18 + k}V${fy - 18}H${fx - 18 + k}`)}${corner(`M${fx + fs + 18 - k} ${fy - 18}H${fx + fs + 18}V${fy - 18 + k}`)}
+      ${corner(`M${fx - 18} ${fy + fs + 18 - k}V${fy + fs + 18}H${fx - 18 + k}`)}${corner(`M${fx + fs + 18 - k} ${fy + fs + 18}H${fx + fs + 18}V${fy + fs + 18 - k}`)}
+    </g>
+  </g>
+  <g fill="#7fdcc2"><rect class="qa-f qa-f1" x="250" y="230" width="12" height="12" rx="2"/><rect class="qa-f qa-f2" x="700" y="700" width="10" height="10" rx="2"/><rect class="qa-f qa-f3" x="290" y="640" width="8" height="8" rx="2"/><rect class="qa-f qa-f4" x="720" y="200" width="9" height="9" rx="2"/></g>
 </svg>`;
+  return qrArtCache;
+}
 const brandBlock = () => `<div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>`;
 function authShell(inner) {
   const feats = [["doc", "lg_f1"], ["pen", "lg_f2"], ["qr", "lg_f3"]];
   return `
   <div class="auth">
     <section class="auth-hero">
-      ${railArt()}
+      ${qrArt()}
       ${brandBlock()}
       <div class="auth-pitch">
         <div class="auth-kicker">${esc(t("lg_kicker"))}</div>

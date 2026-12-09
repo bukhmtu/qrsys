@@ -404,9 +404,17 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .auth-hero { flex: 1 1 52%; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 40px;
   padding: 48px clamp(32px, 5vw, 72px); color: #fff; background: linear-gradient(160deg, #0f3b38 0%, #155049 55%, #1b6a5f 100%); }
 [data-theme="dark"] .auth-hero { background: linear-gradient(160deg, #0a2624 0%, #0f3b38 60%, #145247 100%); }
-.auth-art { position: absolute; right: -120px; top: 0; width: 760px; height: 100%; opacity: .55; pointer-events: none; }
-.auth-pulse { transform-origin: 360px 520px; animation: auth-pulse 2.8s ease-out infinite; }
-@keyframes auth-pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.2); opacity: 0; } }
+.auth-art { position: absolute; right: clamp(-300px, calc((100vw - 1700px) * .5), -60px); top: 0; width: 760px; height: 100%; opacity: .62; pointer-events: none; }
+.qa-m { animation: qa-shimmer 6s ease-in-out infinite; }
+.qa-m1 { animation-delay: -1.5s; } .qa-m2 { animation-delay: -3s; } .qa-m3 { animation-delay: -4.5s; }
+@keyframes qa-shimmer { 0%, 100% { opacity: .28; } 50% { opacity: .9; } }
+.qa-scan { animation: qa-scan 4.2s cubic-bezier(.45, 0, .55, 1) infinite; }
+@keyframes qa-scan { 0% { transform: translateY(0); opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { transform: translateY(475px); opacity: 0; } }
+.qa-frame { animation: qa-frame 4.2s ease-in-out infinite; }
+@keyframes qa-frame { 0%, 100% { stroke-opacity: .55; } 50% { stroke-opacity: 1; } }
+.qa-f { animation: qa-float 7s ease-in-out infinite; transform-box: fill-box; }
+.qa-f2 { animation-delay: -2s; } .qa-f3 { animation-delay: -4s; } .qa-f4 { animation-delay: -5.5s; }
+@keyframes qa-float { 0%, 100% { transform: translateY(0) rotate(0); opacity: .25; } 50% { transform: translateY(-26px) rotate(45deg); opacity: .8; } }
 .auth-hero > :not(.auth-art) { position: relative; }
 .auth-hero .brand { padding: 0; }
 .auth-hero .brand b { color: #fff; font-size: 17px; }
@@ -446,14 +454,15 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .auth-box .btn.auth-go:hover svg { transform: translateX(3px); }
 .auth-box .pwform .btn { height: 46px; border-radius: 12px; justify-content: center; }
 .auth-foot { text-align: center; font-size: 12.5px; color: var(--text-3); }
-@media (max-width: 1280px) { .auth-art { opacity: .26; right: -260px; } }
+@media (max-width: 1600px) { .auth-art { opacity: .42; } }
+@media (max-width: 1280px) { .auth-art { opacity: .3; } }
 @media (max-width: 900px) {
   .auth-hero { display: none; }
   .auth-top .brand { display: flex; }
   .auth-box { padding: 24px 0; }
   .auth-box h1 { font-size: 26px; }
 }
-@media (prefers-reduced-motion: reduce) { .auth-pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .qa-m, .qa-scan, .qa-frame, .qa-f { animation: none; } .qa-scan { opacity: 0; } }
 
 .empty { padding: 28px; text-align: center; color: var(--text-3); }
 .empty svg { width: 22px; height: 22px; display: block; margin: 0 auto 6px; color: var(--green); }
