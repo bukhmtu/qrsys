@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -32,8 +32,16 @@ if CORS_ORIGINS:
     app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
 
+# The site moved: an old server set up with REDIRECT_TO sends every page to the new address (the #/... part of a
+# link, e.g. a QR label's #/a/<inv_no>, is kept by the browser). Its health check still answers, so the host keeps it up.
+REDIRECT_TO = os.getenv("REDIRECT_TO", "").strip().rstrip("/")
+
+
 @app.middleware("http")
 async def _headers(request: Request, call_next):
+    if REDIRECT_TO and request.url.path != "/api/health":
+        q = request.url.query
+        return RedirectResponse(f"{REDIRECT_TO}{request.url.path}{'?' + q if q else ''}", status_code=302)
     started = time.perf_counter()
     stats = {"n": 0, "ms": 0.0, "conn": 0.0}
     DB_STATS.set(stats)
@@ -63,6 +71,8 @@ app.include_router(orgs.router)
 
 @app.on_event("startup")
 def _startup() -> None:
+    if REDIRECT_TO:                                     # only forwards visitors: no database work, no self-pinging
+        return
     keepawake.start()
     migrate.upgrade(engine, Base)
     with SessionLocal() as db:
@@ -881,7 +891,7 @@ def health():
     # key: a one-way fingerprint of the encryption key (tells two servers' keys apart, reveals nothing of it);
     # reseal: state of the startup re-encryption of copied passwords (users.reseal_passwords_in_background)
     return {"ok": True, "db": engine.dialect.name, "key": security.key_id(), "reseal": users.RESEAL_STATE,
-            "up": int(time.time() - STARTED), "awake": keepawake.STATE}
+            "up": int(time.time() - STARTED), "awake": keepawake.STATE, "redirect": REDIRECT_TO or None}
 
 
 # ------------------------------------------------------------------ web client
