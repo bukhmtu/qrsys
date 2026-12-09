@@ -1,0 +1,9 @@
+.venv
+.env
+.git
+backend/data
+backups
+loginlar
+tests
+**/__pycache__
+*.pyc

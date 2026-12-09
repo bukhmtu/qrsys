@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+# live data, never in git: database, secret key, photos, backups, printed logins (they hold passwords)
+backend/data/
+backups/
+loginlar/
+*.db
+*.db-wal
+*.db-shm
+*.pgdump

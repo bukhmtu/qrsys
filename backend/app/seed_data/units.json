@@ -1,0 +1,1244 @@
+[
+ {
+  "code": "БХ-000140",
+  "name": "Афросиёб хостел",
+  "short_name": "Афросиёб хостел",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000103",
+  "name": "Брикет завод",
+  "short_name": "Брикет завод",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000188",
+  "name": "Водянный поезд",
+  "short_name": "Водянный поезд",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000141",
+  "name": "Военная комендатура Бухара",
+  "short_name": "Военная комендатура Бухара",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000142",
+  "name": "Военная комендатура Самарканд",
+  "short_name": "Военная комендатура Самарканд",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000105",
+  "name": "ВП Бухара",
+  "short_name": "ВП Бухара",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000106",
+  "name": "ВП Самарканд",
+  "short_name": "ВП Самарканд",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000107",
+  "name": "ВП Тинчлик",
+  "short_name": "ВП Тинчлик",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000108",
+  "name": "ВП Учкудук",
+  "short_name": "ВП Учкудук",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000143",
+  "name": "ГЗ Самарканд камендатура",
+  "short_name": "ГЗ Самарканд камендатура",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000144",
+  "name": "ГО Тинчлик",
+  "short_name": "ГО Тинчлик",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000145",
+  "name": "Гостиница Нурота",
+  "short_name": "Гостиница Нурота",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000146",
+  "name": "ДОЛ Дустлик",
+  "short_name": "ДОЛ Дустлик",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000147",
+  "name": "ж.д.линия Бухара-Мискен",
+  "short_name": "ж.д.линия Бухара-Мискен",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000148",
+  "name": "ЖД библиотека",
+  "short_name": "ЖД библиотека",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000149",
+  "name": "ЖД клуб Бухара",
+  "short_name": "ЖД клуб Бухара",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000150",
+  "name": "ЛОВД Самарканд",
+  "short_name": "ЛОВД Самарканд",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000151",
+  "name": "Локомотив мехмонхонаси (НГЧ Самаркан",
+  "short_name": "Локомотив мехмонхонаси (НГЧ Самаркан",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000152",
+  "name": "Локомотив стадион",
+  "short_name": "Локомотив стадион",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000153",
+  "name": "Метро Ташкент",
+  "short_name": "Метро Ташкент",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000116",
+  "name": "РЖУ авто",
+  "short_name": "РЖУ авто",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000154",
+  "name": "РЖУ Ахборот сектори",
+  "short_name": "РЖУ Ахборот сектори",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000155",
+  "name": "РЖУ Ёшлар иттифоки",
+  "short_name": "РЖУ Ёшлар иттифоки",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000156",
+  "name": "РЖУ ЗамНод",
+  "short_name": "РЖУ ЗамНод",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000157",
+  "name": "РЖУ Ижро ва Назорат",
+  "short_name": "РЖУ Ижро ва Назорат",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000010",
+  "name": "РЖУ Кадр",
+  "short_name": "РЖУ Кадр",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000115",
+  "name": "РЖУ Контора",
+  "short_name": "РЖУ Контора",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000158",
+  "name": "РЖУ Контора ( Терком )",
+  "short_name": "РЖУ Контора ( Терком )",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000159",
+  "name": "РЖУ Контора (Буфет)",
+  "short_name": "РЖУ Контора (Буфет)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000160",
+  "name": "РЖУ Контора (ЛОВД)",
+  "short_name": "РЖУ Контора (ЛОВД)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000161",
+  "name": "РЖУ Контора (Прокуратура)",
+  "short_name": "РЖУ Контора (Прокуратура)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000162",
+  "name": "РЖУ Контора (СНБ)",
+  "short_name": "РЖУ Контора (СНБ)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000163",
+  "name": "РЖУ Маркетинг",
+  "short_name": "РЖУ Маркетинг",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000164",
+  "name": "РЖУ Мед.Пункт",
+  "short_name": "РЖУ Мед.Пункт",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000165",
+  "name": "РЖУ Надзор",
+  "short_name": "РЖУ Надзор",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000166",
+  "name": "РЖУ Нод",
+  "short_name": "РЖУ Нод",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000167",
+  "name": "РЖУ обш",
+  "short_name": "РЖУ обш",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000168",
+  "name": "РЖУ Отдел по контроль безопасность",
+  "short_name": "РЖУ Отдел по контроль безопасность",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000169",
+  "name": "РЖУ Т",
+  "short_name": "РЖУ Т",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000195",
+  "name": "РЖУ Тех,отдел",
+  "short_name": "РЖУ Тех,отдел",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000170",
+  "name": "РЖУ ТехПД",
+  "short_name": "РЖУ ТехПД",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000171",
+  "name": "РЖУ УРБ",
+  "short_name": "РЖУ УРБ",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000172",
+  "name": "РЖУ Фин. Отдел",
+  "short_name": "РЖУ Фин. Отдел",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000173",
+  "name": "РЖУ Юрист",
+  "short_name": "РЖУ Юрист",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000174",
+  "name": "РЖУВ, ИС(вагон.отдел)",
+  "short_name": "РЖУВ, ИС(вагон.отдел)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000175",
+  "name": "РЖУГ (Главный инженер)",
+  "short_name": "РЖУГ (Главный инженер)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000200",
+  "name": "РЖУГС",
+  "short_name": "РЖУГС",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000008",
+  "name": "РЖУИВО",
+  "short_name": "РЖУИВО",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000176",
+  "name": "РЖУМ (Грузовой отдел)",
+  "short_name": "РЖУМ (Грузовой отдел)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000177",
+  "name": "РЖУН (Отдел движения)",
+  "short_name": "РЖУН (Отдел движения)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000178",
+  "name": "РЖУПЭ",
+  "short_name": "РЖУПЭ",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000235",
+  "name": "РЖУТБ",
+  "short_name": "РЖУТБ",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000179",
+  "name": "РЖУУ (отдел учёт)",
+  "short_name": "РЖУУ (отдел учёт)",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000123",
+  "name": "Склад МТС",
+  "short_name": "Склад МТС",
+  "kind": "warehouse",
+  "org_label": "BUXORO MTYU",
+  "price_type": "Основная цена продажи",
+  "comment": null
+ },
+ {
+  "code": "000000124",
+  "name": "Склад Пролетрабад",
+  "short_name": "Склад Пролетрабад",
+  "kind": "warehouse",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000238",
+  "name": "Служебный вагон",
+  "short_name": "Служебный вагон",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000180",
+  "name": "Спец. Отдел",
+  "short_name": "Спец. Отдел",
+  "kind": "department",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000181",
+  "name": "Ст Аджибугут",
+  "short_name": "Аджибугут",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000154",
+  "name": "Ст Адизобод",
+  "short_name": "Адизобод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000201",
+  "name": "Ст Азаныр-Парвоз",
+  "short_name": "Азаныр-Парвоз",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000202",
+  "name": "Ст Алабука-Кийикли",
+  "short_name": "Алабука-Кийикли",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000182",
+  "name": "Ст Алат",
+  "short_name": "Алат",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000185",
+  "name": "Ст Амиробод",
+  "short_name": "Амиробод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000167",
+  "name": "Ст Бинокор",
+  "short_name": "Бинокор",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000127",
+  "name": "Ст Бузаубай",
+  "short_name": "Бузаубай",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000182",
+  "name": "Ст Булунгур",
+  "short_name": "Булунгур",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000125",
+  "name": "Ст Бухоро-1",
+  "short_name": "Бухоро-1",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000126",
+  "name": "Ст Бухоро-2",
+  "short_name": "Бухоро-2",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000183",
+  "name": "Ст Галлаорол",
+  "short_name": "Галлаорол",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000180",
+  "name": "Ст Гулобод",
+  "short_name": "Гулобод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "UTM000071",
+  "name": "Ст Даутепа",
+  "short_name": "Даутепа",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000178",
+  "name": "Ст Джамбой",
+  "short_name": "Джамбой",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000177",
+  "name": "Ст Джума",
+  "short_name": "Джума",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000170",
+  "name": "Ст Дустобод",
+  "short_name": "Дустобод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000162",
+  "name": "Ст Ёшлик",
+  "short_name": "Ёшлик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000184",
+  "name": "Ст Жайхун",
+  "short_name": "Жайхун",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "ЦБ-000993",
+  "name": "Ст Жартепа",
+  "short_name": "Жартепа",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000185",
+  "name": "Ст Зарафшон",
+  "short_name": "Зарафшон",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000186",
+  "name": "Ст Зафаробод",
+  "short_name": "Зафаробод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000187",
+  "name": "Ст Зиадин",
+  "short_name": "Зиадин",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000148",
+  "name": "Ст Зирабулок",
+  "short_name": "Зирабулок",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000133",
+  "name": "Ст Каган",
+  "short_name": "Каган",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000155",
+  "name": "Ст Кара-Катта",
+  "short_name": "Кара-Катта",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000129",
+  "name": "Ст Каракул",
+  "short_name": "Каракул",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000146",
+  "name": "Ст Кармана",
+  "short_name": "Кармана",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000151",
+  "name": "Ст Катта Курган",
+  "short_name": "Катта Курган",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000188",
+  "name": "Ст Катта Курган пассажирский",
+  "short_name": "Катта Курган пассажирский",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000189",
+  "name": "Ст Кизил кудук",
+  "short_name": "Кизил кудук",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000169",
+  "name": "Ст Кизилкум",
+  "short_name": "Кизилкум",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000142",
+  "name": "Ст Кизил-Тепа",
+  "short_name": "Кизил-Тепа",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000190",
+  "name": "Ст Конимех",
+  "short_name": "Конимех",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000191",
+  "name": "Ст Корли-тог",
+  "short_name": "Корли-тог",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000166",
+  "name": "Ст Курали-Шурбулок",
+  "short_name": "Курали-Шурбулок",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000190",
+  "name": "Ст Куюмазар-Тудакул",
+  "short_name": "Куюмазар-Тудакул",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000149",
+  "name": "Ст Майлисой",
+  "short_name": "Майлисой",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000173",
+  "name": "ст Малик",
+  "short_name": "Малик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000150",
+  "name": "Ст Маликобод",
+  "short_name": "Маликобод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000132",
+  "name": "ст Мараканд",
+  "short_name": "Мараканд",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000192",
+  "name": "ст Маржонбулок",
+  "short_name": "Маржонбулок",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000203",
+  "name": "Ст Машак-Навбахор",
+  "short_name": "Машак-Навбахор",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000143",
+  "name": "Ст Мургак",
+  "short_name": "Мургак",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000193",
+  "name": "ст Мустакиллик",
+  "short_name": "Мустакиллик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000134",
+  "name": "Ст Навоий",
+  "short_name": "Навоий",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000194",
+  "name": "Ст Нарпай",
+  "short_name": "Нарпай",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000195",
+  "name": "Ст Нурбулок",
+  "short_name": "Нурбулок",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000196",
+  "name": "Ст Нурлидон",
+  "short_name": "Нурлидон",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000163",
+  "name": "Ст Нурота",
+  "short_name": "Нурота",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000197",
+  "name": "Ст Пойкент",
+  "short_name": "Пойкент",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000198",
+  "name": "Ст Самарканд",
+  "short_name": "Самарканд",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000194",
+  "name": "Ст Сангзор",
+  "short_name": "Сангзор",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000199",
+  "name": "Ст Сохибкор",
+  "short_name": "Сохибкор",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000112",
+  "name": "Ст Тараккиёт",
+  "short_name": "Тараккиёт",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000200",
+  "name": "Ст Ташкура",
+  "short_name": "Ташкура",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000136",
+  "name": "Ст Тинчлик",
+  "short_name": "Тинчлик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000176",
+  "name": "Ст Томди",
+  "short_name": "Томди",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000160",
+  "name": "Ст Тошработ",
+  "short_name": "Тошработ",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "UTM000070",
+  "name": "Ст Туран",
+  "short_name": "Туран",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000197",
+  "name": "Ст Улугбек",
+  "short_name": "Улугбек",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "ЦБ-000992",
+  "name": "Ст Ургут",
+  "short_name": "Ургут",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000201",
+  "name": "Ст Учкудук-1",
+  "short_name": "Учкудук-1",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000138",
+  "name": "Ст Учкудук-2",
+  "short_name": "Учкудук-2",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000202",
+  "name": "Ст Фаровон",
+  "short_name": "Фаровон",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000156",
+  "name": "Ст Хамкорлик",
+  "short_name": "Хамкорлик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000161",
+  "name": "Ст Хизирбобо",
+  "short_name": "Хизирбобо",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000139",
+  "name": "Ст Хужа давлат",
+  "short_name": "Хужа давлат",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000165",
+  "name": "Ст Хузурчул",
+  "short_name": "Хузурчул",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000159",
+  "name": "Ст Элобод",
+  "short_name": "Элобод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000171",
+  "name": "Ст Юксалиш",
+  "short_name": "Юксалиш",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000168",
+  "name": "Ст Яккатут",
+  "short_name": "Яккатут",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000172",
+  "name": "Ст Янги-Обод",
+  "short_name": "Янги-Обод",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000158",
+  "name": "Ст Яхшилик",
+  "short_name": "Яхшилик",
+  "kind": "station",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000203",
+  "name": "Терком",
+  "short_name": "Терком",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000204",
+  "name": "Учебный центр",
+  "short_name": "Учебный центр",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000205",
+  "name": "Фил Учкудук",
+  "short_name": "Фил Учкудук",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "000000117",
+  "name": "Швейний цех",
+  "short_name": "Швейний цех",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "БХ-000206",
+  "name": "штаб Мароканд",
+  "short_name": "штаб Мароканд",
+  "kind": "facility",
+  "org_label": "BUXORO MTYU",
+  "price_type": null,
+  "comment": null
+ },
+ {
+  "code": "ЦБ-001202",
+  "name": "Бухоро РЖУ РАЗЪЕЗД-19",
+  "short_name": "Бухоро РЖУ РАЗЪЕЗД-19",
+  "kind": "station",
+  "org_label": null,
+  "price_type": "Основная цена закупки",
+  "comment": null
+ },
+ {
+  "code": "БХ-000207",
+  "name": "Отдел по охране и безопасности высок-ных поедов",
+  "short_name": "Отдел по охране и безопасности высок-ных поедов",
+  "kind": "department",
+  "org_label": null,
+  "price_type": null,
+  "comment": null
+ }
+]

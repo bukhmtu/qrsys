@@ -1,0 +1,25 @@
+# Render blueprint: one free web service built from the Dockerfile. The database is PostgreSQL on Neon (free,
+# lasting); paste its connection string into DATABASE_URL when Render asks (it is never stored in git).
+# Render gives the address https://<service-name>.onrender.com. Free services sleep after 15 minutes without
+# visitors and take about a minute to wake on the next visit.
+services:
+  - type: web
+    name: qrsys
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL          # Neon connection string: postgresql://user:password@host/dbname?sslmode=require
+        sync: false
+      - key: SECRET_KEY            # signs login tokens; generated once by Render, kept across restarts
+        generateValue: true
+      - key: PUBLIC_URL            # e.g. https://qrsys.onrender.com (QR labels point here)
+        sync: false
+      - key: PASSWORD_PATTERN      # initial passwords: login + "1", as the organization decided
+        value: "{login}1"
+      - key: SIGNATURE_MODE
+        value: internal
+      - key: QRSYS_SEED            # none: no demo data on an empty database (copy the real data with deploy/copy_db.py)
+        value: none

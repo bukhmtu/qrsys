@@ -1,0 +1,29 @@
+# HTTPS in front of QRSYS with Caddy (https://caddyserver.com, one exe, Windows/Linux).
+# Run:  caddy run --config deploy/Caddyfile        QRSYS itself:  run_prod.cmd  (listens on 127.0.0.1:8000)
+# Set PUBLIC_URL in .env to the same https:// address, so the QR labels point there.
+
+# A) A real domain name pointing at this server (ports 80 and 443 open): certificates are issued automatically.
+qrsys.example.uz {
+	encode gzip
+	request_body {
+		max_size 30MB
+	}
+	reverse_proxy 127.0.0.1:8000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+}
+
+# B) Office network without a domain: Caddy's own certificate authority. Install Caddy's root certificate
+#    (shown by `caddy trust`, file root.crt in Caddy's data folder) on the tablets and phones once, then
+#    open https://192.168.1.10 (put this server's address below and in PUBLIC_URL).
+# https://192.168.1.10 {
+# 	tls internal
+# 	encode gzip
+# 	request_body {
+# 		max_size 30MB
+# 	}
+# 	reverse_proxy 127.0.0.1:8000
+# }

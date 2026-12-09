@@ -1,0 +1,288 @@
+import { api, session } from "./api.js";
+import { LANGS, getLang, setLang, t } from "./i18n.js";
+import { errText, esc, icon, initials, modal, toast } from "./ui.js";
+import * as dashboard from "./views/dashboard.js";
+import * as documents from "./views/documents.js";
+import * as docview from "./views/document.js";
+import * as units from "./views/units.js";
+import * as stock from "./views/stock.js";
+import * as nomenclature from "./views/nomenclature.js";
+import * as audit from "./views/audit.js";
+import * as importView from "./views/import.js";
+import * as inventory from "./views/inventory.js";
+import * as assetView from "./views/asset.js";
+import * as usersView from "./views/users.js";
+import * as reportsView from "./views/reports.js";
+import * as systemView from "./views/system.js";
+import * as orgsView from "./views/orgs.js";
+
+const app = document.getElementById("app");
+
+// ---------- theme (light by default; dark only when the user picks it)
+document.documentElement.dataset.theme = localStorage.getItem("qrsys.theme") || "light";
+
+const ROUTES = [
+  [/^\/$/, dashboard, () => ({})],
+  [/^\/docs\/(\w+)$/, documents, (m) => ({ type: m[1] })],
+  [/^\/doc\/(\d+)$/, docview, (m) => ({ id: +m[1] })],
+  [/^\/units$/, units, () => ({})],
+  [/^\/units\/(\d+)$/, units, (m) => ({ id: +m[1] })],
+  [/^\/stock$/, stock, () => ({})],
+  [/^\/nomenclature$/, nomenclature, () => ({})],
+  [/^\/audit$/, audit, () => ({})],
+  [/^\/import$/, importView, () => ({})],
+  [/^\/inventory$/, inventory, () => ({ page: "home" })],
+  [/^\/inventory\/s\/(\d+)$/, inventory, (m) => ({ page: "session", id: +m[1] })],
+  [/^\/inventory\/new$/, assetView, () => ({ page: "new" })],
+  [/^\/a\/([A-Za-z0-9-]{3,40})$/, assetView, (m) => ({ page: "card", inv: m[1].toUpperCase() })],
+  [/^\/scan$/, assetView, () => ({ page: "scan" })],
+  [/^\/users$/, usersView, () => ({})],
+  [/^\/reports$/, reportsView, () => ({})],
+  [/^\/system$/, systemView, () => ({})],
+  [/^\/orgs$/, orgsView, () => ({})],
+];
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, "") || "/";
+  const [path, qs] = raw.split("?");
+  return { path, query: Object.fromEntries(new URLSearchParams(qs || "")) };
+}
+
+// ---------- login
+function renderLogin(errorMsg = "") {
+  app.innerHTML = `
+  <div class="login-wrap">
+    <div class="login glass">
+      <div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>
+      <h1>${esc(t("login_title"))}</h1>
+      <div class="muted">${esc(t("login_sub"))}</div>
+      <form id="login-form" autocomplete="on">
+        <div class="field"><label for="u">${esc(t("username"))}</label><input class="input" id="u" name="username" autocomplete="username" required></div>
+        <div class="field"><label for="p">${esc(t("password"))}</label><input class="input" id="p" name="password" type="password" autocomplete="current-password" required></div>
+        ${errorMsg ? `<div class="check error"><span class="dot"></span><span>${esc(errorMsg)}</span></div>` : ""}
+        <button class="btn primary" type="submit">${esc(t("login"))}</button>
+      </form>
+      <div class="foot">${langSeg()}${themeBtn()}</div>
+    </div>
+  </div>`;
+  wireCommon(app, () => renderLogin());
+  app.querySelector("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      const r = await api("/auth/login", { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
+      session.token = r.token;
+      session.user = null;
+      const next = sessionStorage.getItem("qrsys.next");
+      sessionStorage.removeItem("qrsys.next");
+      location.hash = next && next.startsWith("#/") && next !== "#/login" ? next : "#/";
+      route();
+    } catch (err) {
+      renderLogin(err.status === 401 ? t("invalid_credentials") : err.code === "account_locked" ? t("e_account_locked", err.params) : errText(err));
+    }
+  });
+}
+
+const qrMark = () => `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 3h7v7H3zM5 5v3h3V5zM14 3h7v7h-7zm2 2v3h3V5zM3 14h7v7H3zm2 2v3h3v-3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2h-3zM14 18h2v3h-2z"/></svg>`;
+const langSeg = () => `<div class="seg" role="group" aria-label="${esc(t("lang"))}">${LANGS.map(([k, l]) => `<button data-lang="${k}" class="${getLang() === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+const themeBtn = () => `<button class="iconbtn" data-theme-toggle title="${esc(t("theme"))}">${icon(document.documentElement.dataset.theme === "dark" ? "sun" : "moon")}</button>`;
+
+function wireCommon(root, rerender) {
+  root.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => { setLang(b.dataset.lang); rerender(); }));
+  root.querySelectorAll("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("qrsys.theme", next);
+    b.innerHTML = icon(next === "dark" ? "sun" : "moon");
+  }));
+}
+
+// ---------- shell
+let queueCount = 0;
+
+function navItem(href, ico, label, active, count) {
+  return `<a href="#${href}" class="${active ? "active" : ""}">${icon(ico)}<span>${esc(label)}</span>${count ? `<span class="count">${count}</span>` : ""}</a>`;
+}
+
+function renderShell(path) {
+  const u = session.user;
+  const is = (p) => path === p || (p !== "/" && path.startsWith(p));
+  const canAudit = ["admin", "chief_accountant", "director"].includes(u.role);
+  const r = u.role;
+  const office = ["chief_accountant", "accountant", "director"].includes(r);
+  const seesStock = office || r === "storekeeper";
+  const station = r === "station_head";
+  app.innerHTML = `
+  <div class="shell">
+    <aside class="sidebar glass" id="sidebar">
+      <div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>${esc(session.org?.short_name || "QRSYS")}</b><small>${esc(t("app_sub"))}</small></div></div>
+      <nav class="nav">
+        ${r === "superadmin" ? `
+        <div class="nav-label">${esc(t("nav_admin"))}</div>
+        ${navItem("/orgs", "building", t("orgs"), is("/orgs"))}` : r === "admin" ? `
+        <div class="nav-label">${esc(t("nav_admin"))}</div>
+        ${navItem("/system", "chart", t("system"), is("/system"))}
+        ${navItem("/users", "users", t("users"), is("/users"))}
+        ${navItem("/units", "train", t("units"), is("/units"))}
+        ${importView.canImport(r) ? navItem("/import", "download", t("import_1c"), is("/import")) : ""}
+        ${navItem("/audit", "shield", t("audit"), is("/audit"))}` : `
+        <div class="nav-label">${esc(t("nav_main"))}</div>
+        ${navItem("/", "home", t("dashboard"), path === "/", queueCount)}
+        <div class="nav-label">${esc(t("nav_docs"))}</div>
+        ${navItem("/docs/requisition", "doc", t("requisitions"), is("/docs/requisition"))}
+        ${!station ? navItem("/docs/receipt", "inbox", t("receipts"), is("/docs/receipt")) : ""}
+        ${!station ? navItem("/docs/transfer", "arrowout", t("transfers"), is("/docs/transfer")) : ""}
+        ${station || office ? navItem("/docs/writeoff", "trash", t("writeoffs"), is("/docs/writeoff")) : ""}
+        ${office ? navItem("/docs/invoice", "receipt", t("invoices"), is("/docs/invoice")) : ""}
+        ${seesStock ? navItem("/stock", "box", t("stock"), is("/stock")) : ""}
+        ${station && u.unit ? navItem(`/units/${u.unit.id}`, "box", t("my_materials"), is(`/units/${u.unit.id}`)) : ""}
+        ${navItem("/inventory", "qr", t("inventory"), is("/inventory") || is("/a/") || is("/scan"))}
+        ${reportsView.canSeeReports(r) ? navItem("/reports", "chart", t("reports"), is("/reports")) : ""}
+        ${!station ? `<div class="nav-label">${esc(t("nav_ref"))}</div>
+        ${navItem("/units", "train", t("units"), is("/units"))}
+        ${navItem("/nomenclature", "list", t("nomenclature"), is("/nomenclature"))}
+        ${importView.canImport(r) ? navItem("/import", "download", t("import_1c"), is("/import")) : ""}
+        ${canAudit ? navItem("/audit", "shield", t("audit"), is("/audit")) : ""}` : ""}`}
+      </nav>
+      <div class="sidebar-foot">
+        <div class="userchip glass strong">
+          <div class="avatar">${esc(initials(u.full_name))}</div>
+          <div class="who"><b>${esc(u.full_name)}</b><small>${esc(t("role_" + u.role))}${u.unit ? " · " + esc(u.unit.short_name) : ""}</small></div>
+          <button class="iconbtn" id="chpw" title="${esc(t("pw_title"))}" style="margin-left:auto;width:34px;height:34px">${icon("key")}</button>
+          <button class="iconbtn" id="logout" title="${esc(t("logout"))}" style="width:34px;height:34px">${icon("logout")}</button>
+        </div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar glass">
+        <button class="iconbtn menu-btn" id="menu">${icon("menu")}</button>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="spacer"></div>
+        <label class="search">${icon("search")}<input id="gsearch" placeholder="${esc(t("search"))}" autocomplete="off"></label>
+        ${langSeg()}
+        ${themeBtn()}
+      </header>
+      <section id="view"></section>
+    </main>
+  </div>`;
+  wireCommon(app, () => route());
+  app.querySelector("#logout").addEventListener("click", () => { session.token = null; session.user = null; location.hash = "#/login"; });
+  app.querySelector("#chpw").addEventListener("click", () => {
+    const m = modal(`<h2>${esc(t("pw_title"))}</h2>${passwordForm(false)}`);
+    wirePasswordForm(m.el, false, () => { m.close(); toast(t("pw_changed"), "ok"); });
+  });
+  app.querySelector("#menu").addEventListener("click", () => app.querySelector("#sidebar").classList.toggle("open"));
+  app.querySelectorAll(".nav a").forEach((a) => a.addEventListener("click", () => app.querySelector("#sidebar").classList.remove("open")));
+  app.querySelector("#gsearch").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.value.trim()) location.hash = `#/docs/all?q=${encodeURIComponent(e.target.value.trim())}`;
+  });
+}
+
+// ---------- password change (forced after a temporary password, or self-service from the user chip)
+function passwordForm(forced) {
+  return `<form class="pwform" autocomplete="off" style="display:grid;gap:14px;margin-top:14px">
+    <input type="text" name="username" value="${esc(session.user?.username || "")}" autocomplete="username" hidden>
+    <div class="field"><label>${esc(t(forced ? "pw_old_temp" : "pw_old"))}</label><input class="input" name="old" type="password" autocomplete="current-password" required></div>
+    <div class="field"><label>${esc(t("pw_new"))}</label><input class="input" name="new" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="field"><label>${esc(t("pw_repeat"))}</label><input class="input" name="rep" type="password" autocomplete="new-password" required></div>
+    <div class="muted">${esc(t("pw_rules"))}</div>
+    <div class="err"></div>
+    <div class="${forced ? "" : "foot"}" style="${forced ? "display:grid;gap:10px" : ""}">
+      ${forced ? "" : `<button class="btn" type="button" data-close>${esc(t("cancel"))}</button>`}
+      <button class="btn primary" type="submit">${icon("key")}${esc(t("pw_change_btn"))}</button>
+      ${forced ? `<button class="btn ghost" type="button" data-out>${icon("logout")}${esc(t("logout"))}</button>` : ""}
+    </div></form>`;
+}
+
+function wirePasswordForm(root, forced, done) {
+  const form = root.querySelector(".pwform");
+  const showErr = (msg) => { form.querySelector(".err").innerHTML = `<div class="check error"><span class="dot"></span><span>${esc(msg)}</span></div>`; };
+  form.querySelector("[data-out]")?.addEventListener("click", () => { session.token = null; session.user = null; location.hash = "#/login"; route(); });
+  form.querySelector("[data-close]")?.addEventListener("click", () => root.closest(".modal-back")?.remove());
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    if (f.get("new") !== f.get("rep")) return showErr(t("pw_mismatch"));
+    const btn = form.querySelector("[type=submit]");
+    btn.disabled = true;
+    try {
+      const r = await api("/auth/change-password", { method: "POST", body: { old_password: f.get("old"), new_password: f.get("new") } });
+      session.token = r.token;
+      session.user = r.user;
+      done();
+    } catch (err) { showErr(errText(err)); btn.disabled = false; }
+  });
+}
+
+function renderForcedChange() {
+  const u = session.user;
+  app.innerHTML = `
+  <div class="login-wrap">
+    <div class="login glass">
+      <div class="brand"><div class="brand-mark">${qrMark()}</div><div><b>QRSYS</b><small>${esc(t("app_sub"))}</small></div></div>
+      <h1>${esc(t("pw_title"))}</h1>
+      <div class="muted">${esc(t("pw_forced"))}</div>
+      <div class="check info" style="margin-top:12px"><span class="dot"></span><span><b>${esc(u.full_name)}</b> · <span class="code">${esc(u.username)}</span></span></div>
+      ${passwordForm(true)}
+      <div class="foot">${langSeg()}${themeBtn()}</div>
+    </div>
+  </div>`;
+  wireCommon(app, () => renderForcedChange());
+  wirePasswordForm(app, true, () => { session.user = null; toast(t("pw_changed"), "ok"); route(); });
+}
+
+export function setCrumbs(parts) {
+  const el = document.getElementById("crumbs");
+  if (el) el.innerHTML = parts.map((p, i) => (i === parts.length - 1 ? `<b>${esc(p)}</b>` : `<span>${esc(p)}</span><span>›</span>`)).join("");
+}
+
+export async function refreshQueue() {
+  if (["admin", "superadmin"].includes(session.user?.role)) return;
+  try {
+    const q = await api("/documents?mine=true");
+    queueCount = q.length;
+    const a = document.querySelector('.nav a[href="#/"]');
+    if (a) {
+      a.querySelector(".count")?.remove();
+      if (queueCount) a.insertAdjacentHTML("beforeend", `<span class="count">${queueCount}</span>`);
+    }
+  } catch { /* ignore */ }
+}
+
+let navToken = 0;
+async function route() {
+  const { path, query } = parseHash();
+  if (path === "/login" || !session.token) {
+    if (path !== "/login" && path !== "/") sessionStorage.setItem("qrsys.next", location.hash);
+    renderLogin();
+    return;
+  }
+  if (!session.user) {
+    try {
+      const me = await api("/auth/me");
+      session.user = me.user;
+      session.org = me.org;
+      session.meta = await api("/meta");
+      if (session.user.must_change_password) { renderForcedChange(); return; }
+      queueCount = ["admin", "superadmin"].includes(session.user.role) ? 0 : (await api("/documents?mine=true")).length;
+    } catch { renderLogin(); return; }
+  }
+  if (session.user.role === "admin" && path === "/") { location.hash = "#/system"; return; }   // the admin's home
+  if (session.user.role === "superadmin" && path !== "/orgs") { location.hash = "#/orgs"; return; }   // nodes only
+  const match = ROUTES.map(([re, mod, args]) => [path.match(re), mod, args]).find(([m]) => m);
+  if (!match) { location.hash = "#/"; return; }
+  const [m, mod, args] = match;
+  renderShell(path);
+  const view = document.getElementById("view");
+  view.innerHTML = `<div class="spin"></div>`;
+  const my = ++navToken;
+  try {
+    await mod.render(view, { ...args(m), query }, { isCurrent: () => my === navToken, rerender: route });
+  } catch (err) {
+    if (my === navToken) view.innerHTML = `<div class="card glass empty">${esc(errText(err))}</div>`;
+    console.error(err);
+  }
+}
+
+window.addEventListener("hashchange", route);
+route();
