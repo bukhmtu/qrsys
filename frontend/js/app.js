@@ -1,4 +1,4 @@
-import { api, session } from "./api.js";
+import { BOOT_KEY, api, session } from "./api.js";
 import { LANGS, getLang, setLang, t } from "./i18n.js";
 import { errText, esc, icon, initials, modal, toast } from "./ui.js";
 import * as dashboard from "./views/dashboard.js";
@@ -16,6 +16,7 @@ import * as reportsView from "./views/reports.js";
 import * as systemView from "./views/system.js";
 import * as orgsView from "./views/orgs.js";
 
+const BUILD_ID = (import.meta.url.match(/\/assets\/v\/([^/]+)\//) || [])[1] || "dev";   // the deployed version
 const app = document.getElementById("app");
 
 // ---------- theme (light by default; dark only when the user picks it)
@@ -282,16 +283,32 @@ async function route({ silent = false } = {}) {
     return;
   }
   if (!session.user) {
-    try {
-      // one round trip instead of three: who I am, the reference data and my queue are fetched together
-      const [me, meta] = await Promise.all([api("/auth/me"), api("/meta")]);
+    // who I am and the reference data, fetched together. The last answer for this sign-in is kept in the browser:
+    // with it the page draws at once and the fresh answer replaces it in the background (one round trip saved).
+    const fresh = Promise.all([api("/auth/me"), api("/meta")]);
+    let boot = null;
+    try { boot = JSON.parse(localStorage.getItem(BOOT_KEY) || "null"); } catch { /* ignore */ }
+    const apply = ([me, meta]) => {
       session.user = me.user;
       session.org = me.org;
       session.meta = meta;
+      try { localStorage.setItem(BOOT_KEY, JSON.stringify({ token: session.token, build: BUILD_ID, data: [me, meta] })); } catch { /* full */ }
+    };
+    if (boot?.token === session.token && boot.build === BUILD_ID && boot.data?.[0]?.user && !boot.data[0].user.must_change_password) {
+      session.user = boot.data[0].user;
+      session.org = boot.data[0].org;
+      session.meta = boot.data[1];
+      fresh.then((d) => {
+        const changed = JSON.stringify(d[0]) !== JSON.stringify(boot.data[0]);
+        apply(d);
+        if (changed) { session.user = null; route(); }        // role, unit or name changed: rebuild with the new data
+      }).catch(() => { /* 401 signs out inside api() */ });
+    } else {
+      try { apply(await fresh); } catch { renderLogin(); return; }
       if (session.user.must_change_password) { renderForcedChange(); return; }
-      queueCount = 0;
-      if (!["admin", "superadmin"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
-    } catch { renderLogin(); return; }
+    }
+    queueCount = 0;
+    if (!["admin", "superadmin"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
   }
   if (session.user.role === "admin" && path === "/") { location.hash = "#/system"; return; }   // the admin's home
   if (session.user.role === "superadmin" && path !== "/orgs") { location.hash = "#/orgs"; return; }   // nodes only

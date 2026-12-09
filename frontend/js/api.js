@@ -1,8 +1,12 @@
 const KEY = "qrsys.token";
+export const BOOT_KEY = "qrsys.boot";   // last /auth/me + /meta of this token: the page draws before they return
 
 export const session = {
   get token() { return localStorage.getItem(KEY); },
-  set token(v) { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); },
+  set token(v) {
+    if (v) localStorage.setItem(KEY, v);
+    else { localStorage.removeItem(KEY); localStorage.removeItem(BOOT_KEY); }   // signing out forgets the cached profile
+  },
   user: null,
   org: null,
   meta: null,
