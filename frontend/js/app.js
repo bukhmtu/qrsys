@@ -52,8 +52,7 @@ function parseHash() {
 
 // ---------- login
 // the sign-in screens: a dark green panel about the system on the left, the form on the right (panel hidden on phones)
-// the sign-in panel's picture: a QR code whose modules shimmer, a scanner frame and a sweeping scan line,
-// over a faint rail track with a parcel travelling along it. Built once from a fixed seed, so it is the same every time.
+// the sign-in panel's picture: a QR code whose modules shimmer, a scanner frame and a sweeping scan line. Built once from a fixed seed, so it is the same every time.
 let qrArtCache = "";
 function qrArt() {
   if (qrArtCache) return qrArtCache;
@@ -74,7 +73,6 @@ function qrArt() {
   };
   const S = N * M, P = 30, fx = X0 - P, fy = Y0 - P, fs = S + 2 * P, k = 46;   // scanner frame
   const corner = (d) => `<path d="${d}" />`;
-  const track = "M-40 800C160 760 260 650 420 640S690 600 820 470";
   qrArtCache = `<svg class="auth-art" viewBox="0 0 760 900" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
   <defs>
     <linearGradient id="qa-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fdcc2" stop-opacity="0"/><stop offset=".85" stop-color="#7fdcc2" stop-opacity=".35"/><stop offset="1" stop-color="#c9fff0"/></linearGradient>
@@ -82,9 +80,6 @@ function qrArt() {
     <clipPath id="qa-clip"><rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22"/></clipPath>
   </defs>
   <circle cx="${X0 + S / 2}" cy="${Y0 + S / 2}" r="330" fill="url(#qa-glow)"/>
-  <path d="${track}" stroke="#7fdcc2" stroke-opacity=".16" stroke-width="16"/>
-  <path d="${track}" stroke="#0f3b38" stroke-opacity=".7" stroke-width="8" stroke-dasharray="2 20"/>
-  <circle r="6" fill="#c9fff0"><animateMotion dur="9s" repeatCount="indefinite" path="${track}"/></circle>
   <g class="qa-code" transform="rotate(-8 ${X0 + S / 2} ${Y0 + S / 2})">
     <rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22" fill="#0b2e2b" fill-opacity=".45" stroke="#7fdcc2" stroke-opacity=".14"/>
     ${groups.map((d, i) => `<path class="qa-m qa-m${i}" d="${d}" fill="#7fdcc2"/>`).join("")}
