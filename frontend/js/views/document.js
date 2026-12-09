@@ -210,18 +210,11 @@ function linesBlock(doc, draftLines) {
       </div>`;
 }
 
-// The signing chain, led by the document itself: once saved it is green ("Tuzildi"), the step whose turn it is
-// is yellow, signed steps green, the rest grey.
+// The signing chain: signed steps green, the step whose turn it is yellow, the rest grey.
 function chainBlock(doc) {
-  const made = `<div class="step signed">
-      <div class="bar"></div>
-      <div class="s-title">${esc(t("a_created"))}</div>
-      <div class="s-who">${esc(doc.author?.full_name || "—")}</div>
-      <div class="s-meta">${esc(t("ss_saved"))}${doc.created_at ? " · " + esc(dateTime(doc.created_at)) : ""}</div>
-    </div>`;
   return `<div class="card glass">
       <div class="card-head"><h3>${esc(t("sign_chain"))}</h3></div>
-      <div class="chain">${made}${doc.steps.map((s) => `
+      <div class="chain">${doc.steps.map((s) => `
         <div class="step ${s.status}">
           <div class="bar"></div>
           <div class="s-title">${s.step_no}. ${esc(t("a_" + s.action))}</div>
