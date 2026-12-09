@@ -551,17 +551,19 @@ def reseal_passwords(db: Session) -> int:
     against the hash). Returns how many were restored."""
     global RESEAL_STATE
     from .security import verify_password
-    fixed = 0
+    fixed = unreadable = 0
     todo = db.scalars(select(User).where(User.password_enc.is_not(None)).order_by(User.id)).all()
     for i, u in enumerate(todo, start=1):
         RESEAL_STATE = f"running:{i}/{len(todo)}:{fixed}"
         if unseal(u.password_enc) is not None:
             continue
+        unreadable += 1
         initial = initial_password(u.username)
         if verify_password(initial, u.password_hash):
             u.password_enc = seal(initial)
             db.commit()
             fixed += 1
+    RESEAL_STATE = f"done:{fixed}/{unreadable}/{len(todo)}:{'std' if PASSWORD_PATTERN == '{login}1' else 'other'}"
     return fixed
 
 
@@ -582,7 +584,7 @@ def reseal_passwords_in_background() -> None:
         global RESEAL_STATE
         try:
             with SessionLocal() as db:
-                RESEAL_STATE = f"done:{reseal_passwords(db)}"
+                reseal_passwords(db)
         except Exception as e:                  # never disturb the server: the next start tries again
             RESEAL_STATE = f"error:{type(e).__name__}"
             traceback.print_exc()
