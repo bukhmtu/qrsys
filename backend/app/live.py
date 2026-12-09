@@ -8,7 +8,7 @@ import itertools
 import threading
 import time
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
 
 _BASE = int(time.time() * 1000)          # a restart changes every number: open pages redraw once
@@ -16,13 +16,23 @@ _lock = threading.Lock()
 _global = 0                              # changes that belong to no single organization
 _per_org: dict[int, int] = {}
 _QUIET = {"AuditLog"}                    # the journal alone is not a change anyone needs to see
+# sign-in bookkeeping on a user: every login writes these, and redrawing everyone's open page for it made the
+# site feel heavy while many people were signing in
+_LOGIN_FIELDS = {"failed_logins", "locked_until", "last_login_at"}
+
+
+def _only_login_bookkeeping(obj) -> bool:
+    if type(obj).__name__ != "User":
+        return False
+    changed = {a.key for a in inspect(obj).attrs if a.history.has_changes()}
+    return bool(changed) and changed <= _LOGIN_FIELDS
 
 
 @event.listens_for(Session, "after_flush")
 def _collect(session: Session, _ctx) -> None:
     orgs = session.info.setdefault("live_orgs", set())
     for obj in itertools.chain(session.new, session.dirty, session.deleted):
-        if type(obj).__name__ in _QUIET:
+        if type(obj).__name__ in _QUIET or (obj in session.dirty and _only_login_bookkeeping(obj)):
             continue
         org = getattr(obj, "org_id", None)
         if org is None:

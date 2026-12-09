@@ -148,6 +148,11 @@ class EmptyDrafts(ApiTest):
         r = self.patch(f"/documents/{d['id']}", {"lines": []}, status=400)
         self.assertEqual(r["detail"], "lines_required")
         self.assertEqual(self.c.get("/api/changes").status_code, 401)
+        # signing in (good or wrong password) only writes login bookkeeping: open pages must not redraw for it
+        quiet = self.get("/changes")["v"]
+        self.assertEqual(self.c.post("/api/auth/login", json={"username": "bosh.buxgalter", "password": "bosh.buxgalter1"}).status_code, 200)
+        self.assertEqual(self.c.post("/api/auth/login", json={"username": "bosh.buxgalter", "password": "wrong"}).status_code, 401)
+        self.assertEqual(self.get("/changes")["v"], quiet)
         chain = self.get("/meta")["chains"]["receipt"][0]
         self.assertIn("corr_account", chain["requires"])
 
