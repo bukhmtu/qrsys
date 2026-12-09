@@ -20,7 +20,7 @@ from . import assets, eimzo, security, fixed_assets, forms, importer, keepawake,
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
-from .db import Base, SessionLocal, engine, get_db
+from .db import DB_STATS, Base, SessionLocal, engine, get_db
 from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclature, Organization, StockMove, Unit,
                      User)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
@@ -35,10 +35,14 @@ if CORS_ORIGINS:
 @app.middleware("http")
 async def _headers(request: Request, call_next):
     started = time.perf_counter()
+    stats = {"n": 0, "ms": 0.0, "conn": 0.0}
+    DB_STATS.set(stats)
     resp = await call_next(request)
     path = request.url.path
-    # how long the server itself took (browser DevTools -> Network -> Timing), to tell server time from network time
-    resp.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.0f}"
+    # how long the server itself took (browser DevTools -> Network -> Timing), to tell server time from network time;
+    # db = time inside SQL statements (n of them), conn = time spent opening new database connections
+    resp.headers["Server-Timing"] = (f"app;dur={(time.perf_counter() - started) * 1000:.0f}, db;dur={stats['ms']:.0f};desc=\"{stats['n']} q\", "
+                                     f"conn;dur={stats['conn']:.0f}")
     if path.startswith("/assets/v/"):                      # versioned scripts/styles: the URL changes with the code
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif not path.startswith("/api/"):                     # the page itself: always fresh, so deploys show at once
