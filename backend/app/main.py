@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import os
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -33,8 +34,11 @@ if CORS_ORIGINS:
 
 @app.middleware("http")
 async def _headers(request: Request, call_next):
+    started = time.perf_counter()
     resp = await call_next(request)
     path = request.url.path
+    # how long the server itself took (browser DevTools -> Network -> Timing), to tell server time from network time
+    resp.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.0f}"
     if path.startswith("/assets/v/"):                      # versioned scripts/styles: the URL changes with the code
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif not path.startswith("/api/"):                     # the page itself: always fresh, so deploys show at once
@@ -872,7 +876,8 @@ async def import_file(kind: str, request: Request, file: UploadFile = File(...),
 def health():
     # key: a one-way fingerprint of the encryption key (tells two servers' keys apart, reveals nothing of it);
     # reseal: state of the startup re-encryption of copied passwords (users.reseal_passwords_in_background)
-    return {"ok": True, "db": engine.dialect.name, "key": security.key_id(), "reseal": users.RESEAL_STATE}
+    return {"ok": True, "db": engine.dialect.name, "key": security.key_id(), "reseal": users.RESEAL_STATE,
+            "up": int(time.time() - STARTED), "awake": keepawake.STATE}
 
 
 # ------------------------------------------------------------------ web client
@@ -891,6 +896,7 @@ def _fingerprint() -> str:
 
 
 BUILD = _fingerprint()
+STARTED = time.time()
 mimetypes.add_type("text/javascript", ".js")          # some Windows setups map .js to text/plain
 
 

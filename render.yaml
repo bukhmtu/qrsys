@@ -21,7 +21,7 @@ services:
         value: "{login}1"
       - key: SIGNATURE_MODE
         value: internal
-      - key: KEEP_AWAKE            # 1: no sleeping in working hours (Tashkent, Mon-Sat 06-21), see keepawake.py
+      - key: KEEP_AWAKE            # 1: the server never sleeps (pings itself every 10 min), see keepawake.py
         value: "1"
       - key: QRSYS_SEED            # none: no demo data on an empty database (copy the real data with deploy/copy_db.py)
         value: none
