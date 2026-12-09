@@ -1,6 +1,7 @@
 import { BOOT_KEY, api, session } from "./api.js";
 import { LANGS, getLang, setLang, t } from "./i18n.js";
 import { errText, esc, icon, initials, modal, toast } from "./ui.js";
+import { dropdownOpen } from "./select.js";   // also turns every select.input into the styled dropdown
 import * as dashboard from "./views/dashboard.js";
 import * as documents from "./views/documents.js";
 import * as docview from "./views/document.js";
@@ -353,7 +354,7 @@ async function route({ silent = false } = {}) {
 const NO_LIVE = [/^\/scan/, /^\/inventory\/s\//, /^\/import/, /^\/login/, /^\/inventory\/new/];
 let seenVersion = null;
 function busy() {
-  if (rendering || document.getElementById("modal-root")?.children.length) return true;
+  if (rendering || dropdownOpen() || document.getElementById("modal-root")?.children.length) return true;
   if (leaveGuard?.dirty()) return true;
   const view = document.getElementById("view");
   if (!view) return true;
