@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from . import assets, eimzo, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
+from . import assets, eimzo, security, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
@@ -870,7 +870,9 @@ async def import_file(kind: str, request: Request, file: UploadFile = File(...),
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    # key: a one-way fingerprint of the encryption key (tells two servers' keys apart, reveals nothing of it);
+    # reseal: state of the startup re-encryption of copied passwords (users.reseal_passwords_in_background)
+    return {"ok": True, "key": security.key_id(), "reseal": users.RESEAL_STATE}
 
 
 # ------------------------------------------------------------------ web client

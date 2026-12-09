@@ -81,6 +81,10 @@ def seal(text: str) -> str:
     return "v1." + _b64(nonce + tag + ct)
 
 
+def key_id() -> str:
+    return hmac.new(SECRET_KEY.encode(), b"qrsys-key-id", hashlib.sha256).hexdigest()[:10]
+
+
 def unseal(token: str | None) -> str | None:
     if not token or not token.startswith("v1."):
         return None

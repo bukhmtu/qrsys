@@ -549,9 +549,12 @@ def reseal_passwords(db: Session) -> int:
     copy_db.py) carries copies the new key cannot open, so the administrator could not view those passwords.
     With a password pattern, such a copy is restored when the account still has its initial password (checked
     against the hash). Returns how many were restored."""
+    global RESEAL_STATE
     from .security import verify_password
     fixed = 0
-    for u in db.scalars(select(User).where(User.password_enc.is_not(None))).all():
+    todo = db.scalars(select(User).where(User.password_enc.is_not(None)).order_by(User.id)).all()
+    for i, u in enumerate(todo, start=1):
+        RESEAL_STATE = f"running:{i}/{len(todo)}:{fixed}"
         if unseal(u.password_enc) is not None:
             continue
         initial = initial_password(u.username)
@@ -562,17 +565,25 @@ def reseal_passwords(db: Session) -> int:
     return fixed
 
 
+RESEAL_STATE = "off"
+
+
 def reseal_passwords_in_background() -> None:
     """reseal_passwords at startup, in a thread: the hash check is slow on purpose. Once fixed, nothing to do."""
+    global RESEAL_STATE
     if not PASSWORD_PATTERN:
         return
     import threading
+    import traceback
     from .db import SessionLocal
+    RESEAL_STATE = "running"
 
     def work():
+        global RESEAL_STATE
         try:
             with SessionLocal() as db:
-                reseal_passwords(db)
-        except Exception:                       # never disturb the server: the next start tries again
-            pass
+                RESEAL_STATE = f"done:{reseal_passwords(db)}"
+        except Exception as e:                  # never disturb the server: the next start tries again
+            RESEAL_STATE = f"error:{type(e).__name__}"
+            traceback.print_exc()
     threading.Thread(target=work, daemon=True, name="reseal-passwords").start()
