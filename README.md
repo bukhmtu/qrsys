@@ -223,8 +223,10 @@ avtomatik qo'shiladi (tekshiruvda ro'yxati ko'rsatiladi).
   raqamni qo'lda kiritish. Natija: Topildi / Joyi o'zgargan / Yangi yorliq / Yangi. Yakunlanganda
   topilmaganlar "Topilmadi (kamomad)" bo'ladi va INV-1 akt (Excel) chiqadi.
 - **Telefon:** QR ni telefonning oddiy kamerasi bilan skanerlash kifoya — kartochka ochiladi (kerak
-  bo'lsa avval login, keyin aynan shu kartochka). Brauzer ichidagi kamera (BarcodeDetector) Android
-  Chrome'da ishlaydi va **HTTPS** talab qiladi.
+  bo'lsa avval login, keyin aynan shu kartochka). Brauzer ichidagi kamera **HTTPS** talab qiladi va
+  hamma joyda ishlaydi: Android Chrome'da brauzerning o'z QR o'quvchisi (BarcodeDetector), iPhone, Windows
+  planshet/kompyuter va Firefox'da `frontend/js/vendor/jsQR.js` (jsQR 1.4.0, Apache-2.0, npm'dan, loyiha
+  ichida — internetga murojaat yo'q).
 - **Amortizatsiya:** to'g'ri chiziqli usul; foydalanishga kiritilgan yilning 1-yanvaridan, oy tugaganda
   hisoblanadi. Foydali xizmat muddati turi bo'yicha: kompyuter jihozlari 5 yil (20 %), mebel va boshqalar
   7 yil (Soliq kodeksi, 308-modda); kartochkada har bir vosita uchun alohida muddat kiritish mumkin.
@@ -384,7 +386,7 @@ frontend/                 veb-mijoz (build talab qilinmaydi, tashqi CDN yo'q —
   js/views/               ekranlar
   js/eimzo.js             E-IMZO brauzer mijozi
   js/labels.js            QR yorliq (50×30 mm) va chop etish
-  js/scanner.js           kamera / skaner orqali QR o'qish
+  js/scanner.js           kamera / skaner orqali QR o'qish (vendor/jsQR.js — zaxira dekoder)
   js/i18n.js              uz / ru / en
 deploy/                   backup.py, schedule_backup.cmd, Caddyfile, nginx.conf, lan_url.py
 tests/                    avtomatik testlar (run_tests.cmd)

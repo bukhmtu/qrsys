@@ -1,14 +1,57 @@
-// QR scanning: the device camera through the BarcodeDetector API where the browser has it (Chrome / Edge on
-// Android, ChromeOS, macOS; Safari 17+), plus a text field that also takes input from USB / Bluetooth scanners
-// (they type the code and press Enter). The phone's own camera app works too: the QR is a link to the card.
+// QR scanning: the device camera through the BarcodeDetector API where the browser has it (Chrome on Android,
+// ChromeOS, macOS), elsewhere (iPhone, Windows tablets and PCs, Firefox) through jsQR, a QR decoder kept in
+// vendor/ (Apache-2.0, loaded on first use, nothing from the internet). Plus a text field that also takes input
+// from USB / Bluetooth scanners (they type the code and press Enter). The phone's own camera app works too:
+// the QR is a link to the card.
 import { t } from "./i18n.js";
 import { esc, icon, modal } from "./ui.js";
 
 export const cameraState = () => {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return "insecure";
-  if (!("BarcodeDetector" in window)) return "unsupported";
   return "ok";
 };
+
+let jsqrPromise = null;
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  jsqrPromise ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/assets/js/vendor/jsQR.js";
+    s.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error("jsQR")));
+    s.onerror = () => { jsqrPromise = null; reject(new Error("jsQR")); };
+    document.head.appendChild(s);
+  });
+  return jsqrPromise;
+}
+
+/** A QR reader for a <video>, <img> or <canvas>: async (source) => text | null. Native where the browser has
+ *  one, jsQR elsewhere (the frame is scaled down to at most 720 px, enough for a label held near the camera). */
+export async function makeDetector({ native = true } = {}) {
+  if (native && "BarcodeDetector" in window) {
+    let d;
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats?.();
+      d = new window.BarcodeDetector({ formats: formats?.includes("qr_code") ? ["qr_code"] : undefined });
+    } catch {
+      d = new window.BarcodeDetector();
+    }
+    return async (src) => (await d.detect(src))[0]?.rawValue || null;
+  }
+  const jsQR = await loadJsQR();
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  return async (src) => {
+    const w0 = src.videoWidth || src.naturalWidth || src.width;
+    const h0 = src.videoHeight || src.naturalHeight || src.height;
+    if (!w0 || !h0) return null;
+    const k = Math.min(1, 720 / Math.max(w0, h0));
+    canvas.width = Math.round(w0 * k);
+    canvas.height = Math.round(h0 * k);
+    ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" })?.data || null;
+  };
+}
 
 /** Start the camera in <video>; calls onCode(text) for each new code. Stops by itself when the video leaves the page. */
 export async function startCamera(video, onCode, onError) {
@@ -16,19 +59,22 @@ export async function startCamera(video, onCode, onError) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
   } catch (err) {
-    onError?.(err.name === "NotAllowedError" ? t("inv_camera_denied") : (err.message || t("e_generic")));
+    const key = { NotAllowedError: "inv_camera_denied", NotFoundError: "inv_camera_none", OverconstrainedError: "inv_camera_none",
+      NotReadableError: "inv_camera_busy" }[err.name];
+    onError?.(key ? t(key) : (err.message || t("e_generic")));
     return () => {};
   }
   video.srcObject = stream;
   video.setAttribute("playsinline", "");
   video.muted = true;
   await video.play().catch(() => {});
-  let detector;
+  let detect;
   try {
-    const formats = await window.BarcodeDetector.getSupportedFormats?.();
-    detector = new window.BarcodeDetector({ formats: formats?.includes("qr_code") ? ["qr_code"] : undefined });
+    detect = await makeDetector();
   } catch {
-    detector = new window.BarcodeDetector();
+    stream.getTracks().forEach((tr) => tr.stop());
+    onError?.(t("inv_camera_unsupported"));
+    return () => {};
   }
   let stopped = false;
   let last = "";
@@ -39,8 +85,7 @@ export async function startCamera(video, onCode, onError) {
     if (!video.isConnected) { stop(); return; }
     try {
       if (video.readyState >= 2) {
-        const codes = await detector.detect(video);
-        const text = codes[0]?.rawValue;
+        const text = await detect(video);
         if (text && (text !== last || Date.now() - lastAt > 3000)) {
           last = text;
           lastAt = Date.now();
