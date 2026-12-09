@@ -20,7 +20,11 @@ export async function render(view, _p, ctx) {
   const [users, units] = await Promise.all([api("/users"), api("/units")]);
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("users")]);
-  const st = { q: "", role: "", unit: "", status: "" };
+  // tabs: who the account belongs to: the management (no unit), or a unit of a kind (stations, warehouses ...)
+  const group = (u) => (u.unit ? u.unit.kind : "mgmt");
+  const TABS = ["all", "mgmt", ...KINDS].filter((k) => k === "all" || users.some((u) => group(u) === k));
+  const saved = sessionStorage.getItem("users.tab");
+  const st = { tab: TABS.includes(saved) ? saved : "all", q: "", role: "", unit: "", status: "" };
   const pw = {};                // id -> password, filled on demand (every lookup is written to the audit log)
   const shown = new Set();
   let allShown = false;
@@ -44,11 +48,12 @@ export async function render(view, _p, ctx) {
       ${kpi("key", "linear-gradient(140deg,#fbbf24,#d97706)", t("us_temp"), count((u) => u.is_active && u.must_change_password))}
       ${kpi("lock", "linear-gradient(140deg,#fb7185,#e5484d)", `${t("us_locked")} / ${t("us_inactive")}`, count((u) => u.locked || !u.is_active))}
     </div>
+    <div class="tabs glass" id="utabs">${TABS.map((k) => `<button data-k="${k}" class="${st.tab === k ? "on" : ""}">${esc(t(k === "all" ? "u_tab_all" : k === "mgmt" ? "u_tab_mgmt" : "k_" + k))}<span class="n">${k === "all" ? users.length : count((u) => group(u) === k)}</span></button>`).join("")}</div>
     <div class="card glass">
       <div class="filters">
         <label class="search">${icon("search")}<input id="q" placeholder="${esc(t("search"))}" autocomplete="off"></label>
         <select class="input" id="frole"><option value="">${esc(t("u_all_roles"))}</option>${ROLES.map((r) => `<option value="${r}">${esc(t("role_" + r))} · ${count((u) => u.role === r)}</option>`).join("")}</select>
-        <select class="input" id="funit"><option value="">${esc(t("u_all_units"))}</option>${unitOptions(units, "")}</select>
+        <select class="input" id="funit"></select>
         <select class="input" id="fst"><option value="">${esc(t("u_all_status"))}</option>${["active", "temp", "locked", "inactive"].map((s) => `<option value="${s}">${esc(t("us_" + s))}</option>`).join("")}</select>
         <span class="muted" id="cnt"></span>
         <span style="margin-left:auto;display:flex;gap:8px">
@@ -72,7 +77,7 @@ export async function render(view, _p, ctx) {
   };
   const paint = () => {
     const q = st.q.toLowerCase();
-    const list = users.filter((u) => (!st.role || u.role === st.role) && (!st.unit || String(u.unit?.id) === st.unit)
+    const list = users.filter((u) => (st.tab === "all" || group(u) === st.tab) && (!st.role || u.role === st.role) && (!st.unit || String(u.unit?.id) === st.unit)
       && (!st.status || (st.status === "inactive" ? !u.is_active : st.status === "locked" ? u.locked && u.is_active
         : st.status === "temp" ? u.is_active && u.must_change_password : u.is_active && !u.locked && !u.must_change_password))
       && (!q || [u.username, u.full_name, u.position, u.pinfl, u.unit?.name].some((v) => (v || "").toLowerCase().includes(q))));
@@ -115,6 +120,21 @@ export async function render(view, _p, ctx) {
     }
     userDialog(u, units, ctx);
   });
+  const unitSelect = () => {
+    const sel = view.querySelector("#funit");
+    const kinds = st.tab === "all" ? units : st.tab === "mgmt" ? [] : units.filter((x) => x.kind === st.tab);
+    sel.innerHTML = `<option value="">${esc(t("u_all_units"))}</option>${unitOptions(kinds, st.unit)}`;
+    sel.disabled = st.tab === "mgmt";
+  };
+  unitSelect();
+  view.querySelectorAll("#utabs button").forEach((b) => b.addEventListener("click", () => {
+    st.tab = b.dataset.k;
+    sessionStorage.setItem("users.tab", st.tab);
+    view.querySelectorAll("#utabs button").forEach((x) => x.classList.toggle("on", x === b));
+    if (st.unit && !units.some((x) => String(x.id) === st.unit && (st.tab === "all" || x.kind === st.tab))) st.unit = "";
+    unitSelect();
+    paint();
+  }));
   view.querySelector("#q").addEventListener("input", debounce((e) => { st.q = e.target.value.trim(); paint(); }, 150));
   for (const [id, key] of [["#frole", "role"], ["#funit", "unit"], ["#fst", "status"]]) {
     view.querySelector(id).addEventListener("change", (e) => { st[key] = e.target.value; paint(); });
