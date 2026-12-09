@@ -249,8 +249,28 @@ export async function refreshQueue() {
   } catch { /* ignore */ }
 }
 
+// ---------- leaving a page with unsaved changes: the page sets a guard {dirty(), ask()} (ask resolves true = may leave)
+let leaveGuard = null;
+let lastHash = location.hash;
+export function setLeaveGuard(g) { leaveGuard = g; }
+window.addEventListener("beforeunload", (e) => { if (leaveGuard?.dirty()) { e.preventDefault(); e.returnValue = ""; } });
+async function onHashChange() {
+  if (leaveGuard?.dirty()) {
+    const target = location.hash;
+    history.replaceState(null, "", lastHash || "#/");         // stay here while asking
+    const ok = await leaveGuard.ask();
+    if (!ok) return;
+    leaveGuard = null;
+    location.hash = target;                                    // fires hashchange again, now without a guard
+    return;
+  }
+  lastHash = location.hash;
+  route();
+}
+
 let navToken = 0;
-async function route() {
+let rendering = false;
+async function route({ silent = false } = {}) {
   const { path, query } = parseHash();
   if (path === "/login" || !session.token) {
     if (path !== "/login" && path !== "/") sessionStorage.setItem("qrsys.next", location.hash);
@@ -272,17 +292,69 @@ async function route() {
   const match = ROUTES.map(([re, mod, args]) => [path.match(re), mod, args]).find(([m]) => m);
   if (!match) { location.hash = "#/"; return; }
   const [m, mod, args] = match;
+  const my = ++navToken;
+  leaveGuard = null;
+  const ctx = { isCurrent: () => my === navToken, rerender: () => route() };
+  if (silent) {
+    // refresh in place: same page, no shell rebuild and no spinner; the page keeps its height while it redraws
+    // so the scroll position stays
+    const view = document.getElementById("view");
+    if (!view) return;
+    const y = window.scrollY;
+    view.style.minHeight = `${view.offsetHeight}px`;
+    rendering = true;
+    try {
+      await mod.render(view, { ...args(m), query }, ctx);
+    } catch (err) { console.error(err); }
+    finally {
+      rendering = false;
+      view.style.minHeight = "";
+      window.scrollTo(0, y);
+    }
+    return;
+  }
   renderShell(path);
   const view = document.getElementById("view");
   view.innerHTML = `<div class="spin"></div>`;
-  const my = ++navToken;
+  rendering = true;
   try {
-    await mod.render(view, { ...args(m), query }, { isCurrent: () => my === navToken, rerender: route });
+    await mod.render(view, { ...args(m), query }, ctx);
   } catch (err) {
     if (my === navToken) view.innerHTML = `<div class="card glass empty">${esc(errText(err))}</div>`;
     console.error(err);
-  }
+  } finally { if (my === navToken) rendering = false; }
 }
 
-window.addEventListener("hashchange", route);
+// ---------- live updates: the server counts changes per organization; when the count moves, the open page is
+// redrawn in place, unless the user is busy with it (a dialog open, typing, a filter set, unsaved changes)
+const NO_LIVE = [/^\/scan/, /^\/inventory\/s\//, /^\/import/, /^\/login/, /^\/inventory\/new/];
+let seenVersion = null;
+function busy() {
+  if (rendering || document.getElementById("modal-root")?.children.length) return true;
+  if (leaveGuard?.dirty()) return true;
+  const view = document.getElementById("view");
+  if (!view) return true;
+  const a = document.activeElement;
+  if (a && view.contains(a) && a.matches("input, textarea, select, [contenteditable]")) return true;
+  // a search text or a filter the user set lives only in the page: keep it
+  for (const el of view.querySelectorAll("input, textarea")) if (el.type !== "checkbox" && el.value !== el.defaultValue) return true;
+  for (const el of view.querySelectorAll("input[type=checkbox]")) if (el.checked !== el.defaultChecked) return true;
+  for (const s of view.querySelectorAll("select")) if ([...s.options].some((o) => o.selected !== o.defaultSelected)) return true;
+  return false;
+}
+async function poll() {
+  if (document.hidden || !session.token || !session.user || session.user.must_change_password) return;
+  let v;
+  try { v = (await api("/changes")).v; } catch { return; }
+  if (seenVersion === null || v === seenVersion) { seenVersion = v; return; }
+  if (NO_LIVE.some((re) => re.test(parseHash().path))) { seenVersion = v; refreshQueue(); return; }
+  if (busy()) return;                                          // try again on the next tick
+  seenVersion = v;
+  refreshQueue();
+  await route({ silent: true });
+}
+setInterval(poll, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+window.addEventListener("hashchange", onHashChange);
 route();

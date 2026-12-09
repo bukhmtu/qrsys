@@ -136,22 +136,51 @@ export function errText(err) {
   return s === key ? (err.message || t("e_generic")) : s;
 }
 
-// ---------- modal: returns {el, close}; onMount wires listeners
-export function modal(html, { wide = false, onMount, sticky = false } = {}) {
+// ---------- modal: returns {el, close}; onMount wires listeners. `guard` (async, true = may close) runs when the
+// user closes it (Esc, a click outside, a [data-close] button), e.g. to ask whether to save; close() itself does not.
+export function modal(html, { wide = false, onMount, sticky = false, guard = null, cls = "" } = {}) {
   const root = document.getElementById("modal-root");
   const back = document.createElement("div");
   back.className = "modal-back";
-  back.innerHTML = `<div class="modal glass strong ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div>`;
+  back.innerHTML = `<div class="modal glass strong ${wide ? "wide" : ""} ${cls}" role="dialog" aria-modal="true">${html}</div>`;
   root.appendChild(back);
   const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = (e) => { if (e.key === "Escape" && !sticky) close(); };
+  let asking = false;
+  const userClose = async () => {
+    if (sticky || asking) return;
+    if (guard) { asking = true; const ok = await guard().catch(() => false); asking = false; if (!ok) return; }
+    close();
+  };
+  const onKey = (e) => {
+    // only the top dialog reacts
+    if (e.key === "Escape" && root.lastElementChild === back) { e.stopImmediatePropagation(); userClose(); }
+  };
   document.addEventListener("keydown", onKey);
-  back.addEventListener("mousedown", (e) => { if (e.target === back && !sticky) close(); });
-  back.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", close));
+  back.addEventListener("mousedown", (e) => { if (e.target === back) userClose(); });
+  back.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", userClose));
   const el = back.querySelector(".modal");
   onMount?.(el, close);
   el.querySelector("input, textarea, select")?.focus();
   return { el, close };
+}
+
+/** "Save the changes?" with three answers: resolves "save", "discard" or "cancel" (stay). */
+export function askSave(text = t("unsaved_text")) {
+  return new Promise((resolve) => {
+    let answer = "cancel";
+    const m = modal(`
+      <h2>${esc(t("unsaved_title"))}</h2>
+      <div class="muted" style="margin-top:6px">${esc(text)}</div>
+      <div class="foot"><button class="btn" data-a="cancel">${esc(t("unsaved_stay"))}</button>
+        <button class="btn danger" data-a="discard">${esc(t("unsaved_discard"))}</button>
+        <button class="btn primary" data-a="save">${icon("check")}${esc(t("save"))}</button></div>`, {
+      guard: async () => { resolve(answer); return true; },
+      onMount: (el, close) => el.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => {
+        answer = b.dataset.a; close(); resolve(answer);
+      })),
+    });
+    m.el.querySelector('[data-a="save"]').focus();
+  });
 }
 
 export function debounce(fn, ms = 250) {

@@ -1,7 +1,8 @@
 import { api, session } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
-import { TYPE_ICON, badge, date, debounce, errText, esc, icon, money, toast } from "../ui.js";
+import { TYPE_ICON, badge, date, debounce, esc, icon, money } from "../ui.js";
+import { newDocDialog } from "./document.js";
 
 const STATUSES = {
   requisition: ["draft", "pending", "approved", "released", "completed", "rejected"],
@@ -14,16 +15,8 @@ const STATUSES = {
 const TITLES = { requisition: "requisitions", receipt: "receipts", transfer: "transfers", writeoff: "writeoffs", invoice: "invoices", all: "documents" };
 const NEW_LABEL = { requisition: "new_requisition", receipt: "new_receipt", transfer: "new_transfer", writeoff: "new_writeoff" };
 
-export async function createDoc(type, unitId = null) {
-  try {
-    // a station only asks for materials; the material accountant chooses the warehouse. A write-off act is about
-    // what a station or department holds: no warehouse.
-    const wh = session.user.role === "station_head" || type === "writeoff" ? null : (await api("/units?kind=warehouse"))[0];
-    const d = await api("/documents", { method: "POST", body: { doc_type: type, warehouse_id: wh?.id, unit_id: unitId || undefined, lines: [] } });
-    toast(t("created"), "ok");
-    location.hash = `#/doc/${d.id}`;
-  } catch (err) { toast(errText(err), "err"); }
-}
+// a new document is filled in a dialog and saved only with its lines (no empty drafts)
+export const createDoc = (type, unitId = null) => newDocDialog(type, { unitId });
 
 export async function render(view, { type, query }, ctx) {
   const state = { status: query.status || "", q: query.q || "" };

@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from . import assets, eimzo, fixed_assets, forms, importer, migrate, orgs, reports, system, users
+from . import assets, eimzo, fixed_assets, forms, importer, live, migrate, orgs, reports, system, users
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
@@ -21,7 +21,7 @@ from .db import Base, SessionLocal, engine, get_db
 from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclature, Organization, StockMove, Unit,
                      User)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
-from .security import create_token, verify_password
+from .security import create_token, read_token, verify_password
 from .seed import seed
 
 app = FastAPI(title=APP_NAME, version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -240,9 +240,20 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
                                             "is_platform": bool(org.is_platform)}}
 
 
+@app.get("/api/changes")
+def changes(request: Request):
+    """The organization's change counter for live pages: checks the token's signature only, no database."""
+    auth = request.headers.get("authorization", "")
+    data = read_token(auth[7:]) if auth.lower().startswith("bearer ") else None
+    if not data:
+        raise HTTPException(401, "unauthorized")
+    return {"v": live.version(data["org"])}
+
+
 @app.get("/api/meta")
 def meta():
-    return {"signature": eimzo.public_config(), "roles": list(wf.ROLES), "chains": {k: [{"role": s["role"], "action": s["action"]} for s in v]
+    return {"signature": eimzo.public_config(), "roles": list(wf.ROLES), "chains": {k: [{"role": s["role"], "action": s["action"],
+                                                                                       "requires": s["requires"]} for s in v]
                                                 for k, v in wf.CHAINS.items()},
             "unit_kinds": ["station", "warehouse", "department", "facility"],
             "accounts": ["1010", "1020", "1030", "1040", "1050", "1060", "1070", "1080", "1090"],
@@ -619,6 +630,8 @@ def create_document(body: DocIn, request: Request, user: User = Depends(worker),
             raise HTTPException(400, "writeoff_unit")
     if unit_scope(user) and data.get("unit_id") != user.unit_id:
         raise HTTPException(403, "unit_locked")
+    if not body.lines:                                # no empty drafts: a document is saved with its materials
+        raise HTTPException(400, "lines_required")
     doc = Document(org_id=user.org_id, status="draft", created_by=user.id, **data)
     db.add(doc)
     _set_lines(db, user, doc, body.lines)
@@ -664,6 +677,8 @@ def patch_document(doc_id: int, body: DocPatch, request: Request, user: User = D
     if body.lines is not None:
         if doc.status != "draft" or "*" not in allowed:
             raise HTTPException(403, "lines_locked")
+        if not body.lines:
+            raise HTTPException(400, "lines_required")
         _set_lines(db, user, doc, body.lines)
     audit(db, user, "update", "document", doc.id, client_ip(request),
           {k: str(v) for k, v in changes.items()} | ({"lines": len(body.lines)} if body.lines is not None else {}))

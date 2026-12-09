@@ -1,7 +1,7 @@
 import { api, download, session } from "../api.js";
-import { refreshQueue, setCrumbs } from "../app.js";
+import { refreshQueue, setCrumbs, setLeaveGuard } from "../app.js";
 import { t } from "../i18n.js";
-import { badge, date, dateTime, debounce, errText, esc, icon, modal, money, qty, toast } from "../ui.js";
+import { askSave, badge, date, dateTime, debounce, errText, esc, icon, modal, money, qty, toast } from "../ui.js";
 import * as eimzo from "../eimzo.js";
 
 const FIELDS = {
@@ -55,7 +55,19 @@ export async function render(view, { id }, ctx) {
 
   const reload = async (d) => { doc = d || (await api(`/documents/${id}`)); draftLines = null; dirty = {}; paint(); refreshQueue(); };
 
+  const isDirty = () => Object.keys(dirty).length > 0 || draftLines !== null;
+  // leaving the page with unsaved changes asks first (another page, the browser's back, closing the tab)
+  setLeaveGuard({
+    dirty: () => isDirty() && view.isConnected,
+    ask: async () => {
+      const a = await askSave();
+      return a === "discard" || (a === "save" && (await save()));
+    },
+  });
+
   const save = async () => {
+    if (draftLines && !draftLines.length) { toast(t("lines_need"), "err"); return false; }
+    if (draftLines?.some((l) => !(Number(l.qty_requested) > 0))) { toast(t("lines_qty"), "err"); return false; }
     const body = { ...dirty };
     if (draftLines) body.lines = draftLines.map((l) => ({ nomenclature_id: l.nomenclature.id, qty_requested: l.qty_requested, price: l.price, vat_rate: l.vat_rate }));
     if (!Object.keys(body).length) return true;
@@ -107,12 +119,12 @@ export async function render(view, { id }, ctx) {
       paint();
       view.querySelector("#save")?.removeAttribute("disabled");
     }));
-    $("#add-line")?.addEventListener("click", () => (isWo(doc) && !(dirty.unit_id ?? doc.unit?.id) ? toast(t("wo_pick_unit"), "err") : pickMaterial({ ...doc, unit: doc.unit || (dirty.unit_id ? { id: dirty.unit_id } : null) }, (nom, q, price) => {
+    view.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => (isWo(doc) && !(dirty.unit_id ?? doc.unit?.id) ? toast(t("wo_pick_unit"), "err") : pickMaterial({ ...doc, unit: doc.unit || (dirty.unit_id ? { id: dirty.unit_id } : null) }, (nom, q, price) => {
       ensureDraft();
       draftLines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: doc.doc_type === "receipt" ? "12" : "0" });
       paint();
       view.querySelector("#save")?.removeAttribute("disabled");
-    })));
+    }))));
   }
   const ensureDraft = () => { if (!draftLines) draftLines = doc.lines_detail.map((l) => ({ ...l })); };
 
@@ -121,25 +133,11 @@ export async function render(view, { id }, ctx) {
 
 // ------------------------------------------------------------------ requisition / receipt
 
-function docHtml(doc, refs, draftLines) {
-  const p = doc.permissions;
-  const isReq = isOut(doc) || isWo(doc);       // no VAT; a balance column (warehouse, or the unit for an act)
-  const wo = isWo(doc);
-  const editable = new Set(p.edit_fields);
+function fieldsBlock(doc, refs) {
+  const editable = new Set(doc.permissions.edit_fields);
   const canField = (f) => editable.has("*") || editable.has(f);
-  const anyEdit = editable.size > 0 || p.edit_lines;
   const missing = new Set(doc.pending_step?.missing || []);
   const requiredNow = new Set(doc.steps.filter((s) => s.status !== "signed").flatMap((s) => s.requires));
-
-  const actions = `
-    ${EXPORT[doc.doc_type] ? `<button class="btn" id="export">${icon("download")}${esc(t(EXPORT[doc.doc_type][0]))}</button>` : ""}
-    ${hasForm(doc) ? `<button class="btn" id="print">${icon("printer")}${esc(t("print_form"))}</button>` : ""}
-    ${anyEdit ? `<button class="btn" id="save" disabled>${icon("check")}${esc(t("save"))}</button>` : ""}
-    ${doc.status === "draft" && p.edit_lines && !doc.steps.some((s) => s.status === "signed") ? `<button class="btn danger" id="delete">${icon("trash")}${esc(t("delete"))}</button>` : ""}
-    ${p.reopen ? `<button class="btn" id="reopen">${icon("undo")}${esc(t("reopen"))}</button>` : ""}
-    ${p.reject ? `<button class="btn danger" id="reject">${icon("x")}${esc(t("reject"))}</button>` : ""}
-    ${p.sign ? `<button class="btn primary lens" id="sign">${icon("pen")}${esc(t("sign"))}</button>` : ""}`;
-
   const fieldHtml = (f) => {
     const req = requiredNow.has(f);
     const cls = `field ${req ? "req" : ""} ${missing.has(f) ? "missing" : ""}`;
@@ -151,13 +149,20 @@ function docHtml(doc, refs, draftLines) {
     if (f === "counterparty_id") v = doc.counterparty?.name;
     return `<div class="${cls}">${label}<div class="val ${v ? "" : "empty"}">${esc(v || (req ? t("choose") : "—"))}</div></div>`;
   };
+  return `<div class="card glass">
+      <div class="card-head"><h3>${esc(t("details"))}</h3>${requiredNow.size ? `<span class="muted"><span style="color:var(--red)">•</span> ${esc(t("required"))}</span>` : ""}</div>
+      <div class="fields">${fieldsOf(doc).map(fieldHtml).join("")}</div>
+    </div>`;
+}
 
+function linesBlock(doc, draftLines) {
+  const isReq = isOut(doc) || isWo(doc);       // no VAT; a balance column (warehouse, or the unit for an act)
+  const wo = isWo(doc);
   const lines = draftLines || doc.lines_detail;
-  const editLines = p.edit_lines;
+  const editLines = doc.permissions.edit_lines;
   const showActual = doc.lines_detail.some((l) => l.qty_actual !== null);
   const total = lines.reduce((a, l) => a + Number(l.qty_actual ?? l.qty_requested) * Number(l.price), 0);
   const vatTotal = lines.reduce((a, l) => a + Math.round(Number(l.qty_actual ?? l.qty_requested) * Number(l.price) * Number(l.vat_rate || 0)) / 100, 0);
-
   const rows = lines.map((l, i) => {
     const short = isReq && l.balance !== null && l.balance !== undefined && Number(l.qty_requested) > Number(l.balance) && !["released", "completed"].includes(doc.status);
     const sum = Number(l.qty_actual ?? l.qty_requested) * Number(l.price);
@@ -166,7 +171,7 @@ function docHtml(doc, refs, draftLines) {
       <td class="code">${esc(l.nomenclature.account)}</td>
       <td class="code">${esc(l.nomenclature.code)}</td>
       <td>${esc(l.nomenclature.unit_name)}</td>
-      <td class="num">${editLines ? `<input class="cell" data-line-edit="qty_requested" data-idx="${i}" value="${esc(qty(l.qty_requested).replace(/ /g, ""))}">` : qty(l.qty_requested)}</td>
+      <td class="num">${editLines ? `<input class="cell" data-line-edit="qty_requested" data-idx="${i}" value="${esc(qty(l.qty_requested).replace(/ /g, ""))}">` : qty(l.qty_requested)}</td>
       <td class="num">${showActual ? qty(l.qty_actual) : "—"}</td>
       ${isReq ? `<td class="num ${short ? "warn" : ""}">${qty(l.balance)}</td>` : ""}
       <td class="num">${editLines ? `<input class="cell" style="width:120px" data-line-edit="price" data-idx="${i}" value="${esc(String(l.price).replace(".", ","))}">` : money(l.price)}</td>
@@ -175,6 +180,71 @@ function docHtml(doc, refs, draftLines) {
       ${editLines ? `<td><button class="iconbtn" style="width:30px;height:30px" data-line-del="${i}" title="${esc(t("delete"))}">${icon("x")}</button></td>` : ""}
     </tr>`;
   }).join("");
+  // an empty editable list invites the first line with a big button: a document cannot be saved without lines
+  const empty = editLines
+    ? `<tr><td colspan="11" class="lines-empty"><div>${esc(t("lines_need"))}</div>
+        <button class="btn primary add-line-big" data-add-line>${icon("plus")}${esc(t("add_line"))}</button></td></tr>`
+    : `<tr><td colspan="11" class="empty">${esc(t("nothing_here"))}</td></tr>`;
+  return `<div class="card glass lines-card">
+        <div class="card-head"><h3>${esc(t("materials"))} (${lines.length})</h3>
+          ${editLines ? `<button class="btn primary add-line" data-add-line style="margin-left:auto">${icon("plus")}${esc(t("add_line"))}</button>` : ""}</div>
+        <div class="table-wrap">
+          <table class="t lines">
+            <thead><tr>
+              <th>${esc(t("c_name"))}</th><th>${esc(t("c_account"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th>
+              <th class="num">${esc(t(wo ? "c_writeoff_qty" : isReq ? "c_requested" : "c_doc_qty"))}</th><th class="num">${esc(t(wo ? "c_written_off" : isReq ? "c_released" : "c_accepted"))}</th>
+              ${isReq ? `<th class="num">${esc(t(wo ? "c_held" : "c_balance"))}</th>` : ""}
+              <th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_sum"))}</th>
+              ${!isReq ? `<th class="num">${esc(t("c_vat_rate"))}</th><th class="num">${esc(t("total_vat"))}</th>` : ""}
+              ${editLines ? "<th></th>" : ""}
+            </tr></thead>
+            <tbody>${rows || empty}</tbody>
+            <tfoot><tr>
+              <td colspan="${isReq ? 8 : 7}">${esc(t("total"))}</td>
+              <td class="num">${money(total)}</td>
+              ${!isReq ? `<td class="num muted">${esc(t("vat"))} ${money(vatTotal)}</td><td class="num">${money(total + vatTotal)}</td>` : ""}
+              ${editLines ? "<td></td>" : ""}
+            </tr></tfoot>
+          </table>
+        </div>
+      </div>`;
+}
+
+// The signing chain, led by the document itself: once saved it is green ("Tuzildi"), the step whose turn it is
+// is yellow, signed steps green, the rest grey.
+function chainBlock(doc) {
+  const made = `<div class="step signed">
+      <div class="bar"></div>
+      <div class="s-title">${esc(t("a_created"))}</div>
+      <div class="s-who">${esc(doc.author?.full_name || "—")}</div>
+      <div class="s-meta">${esc(t("ss_saved"))}${doc.created_at ? " · " + esc(dateTime(doc.created_at)) : ""}</div>
+    </div>`;
+  return `<div class="card glass">
+      <div class="card-head"><h3>${esc(t("sign_chain"))}</h3></div>
+      <div class="chain">${made}${doc.steps.map((s) => `
+        <div class="step ${s.status}">
+          <div class="bar"></div>
+          <div class="s-title">${s.step_no}. ${esc(t("a_" + s.action))}</div>
+          <div class="s-who">${esc(s.user || t("r_" + s.role))}</div>
+          <div class="s-meta">${esc(t("ss_" + s.status))}${s.signed_at ? " · " + esc(dateTime(s.signed_at)) : ""}</div>
+          ${s.verified ? `<span class="badge st-completed" title="${esc([s.signer_info?.name, s.signer_info?.tin, s.signer_info?.serial].filter(Boolean).join(" · "))}">${esc(t("eimzo_verified"))}</span>` : ""}
+          ${s.sign_hash ? `<div class="hash" title="${esc(s.sign_hash)}">#${esc(s.sign_hash.slice(0, 12))}</div>` : ""}
+        </div>`).join("")}
+      </div>
+    </div>`;
+}
+
+function docHtml(doc, refs, draftLines) {
+  const p = doc.permissions;
+  const anyEdit = p.edit_fields.length > 0 || p.edit_lines;
+  const actions = `
+    ${EXPORT[doc.doc_type] ? `<button class="btn" id="export">${icon("download")}${esc(t(EXPORT[doc.doc_type][0]))}</button>` : ""}
+    ${hasForm(doc) ? `<button class="btn" id="print">${icon("printer")}${esc(t("print_form"))}</button>` : ""}
+    ${anyEdit ? `<button class="btn" id="save" disabled>${icon("check")}${esc(t("save"))}</button>` : ""}
+    ${doc.status === "draft" && p.edit_lines && !doc.steps.some((s) => s.status === "signed") ? `<button class="btn danger" id="delete">${icon("trash")}${esc(t("delete"))}</button>` : ""}
+    ${p.reopen ? `<button class="btn" id="reopen">${icon("undo")}${esc(t("reopen"))}</button>` : ""}
+    ${p.reject ? `<button class="btn danger" id="reject">${icon("x")}${esc(t("reject"))}</button>` : ""}
+    ${p.sign ? `<button class="btn primary lens" id="sign">${icon("pen")}${esc(t("sign"))}</button>` : ""}`;
 
   return `
   <div class="page">
@@ -190,49 +260,11 @@ function docHtml(doc, refs, draftLines) {
 
     ${doc.status === "rejected" ? `<div class="check error glass"><span class="dot"></span><div><b>${esc(t("reject_reason_label"))}:</b> ${esc(doc.reject_reason)}</div></div>` : ""}
 
-    <div class="card glass">
-      <div class="card-head"><h3>${esc(t("sign_chain"))}</h3></div>
-      <div class="chain">${doc.steps.map((s) => `
-        <div class="step ${s.status}">
-          <div class="bar"></div>
-          <div class="s-title">${s.step_no}. ${esc(t("a_" + s.action))}</div>
-          <div class="s-who">${esc(s.user || t("r_" + s.role))}</div>
-          <div class="s-meta">${esc(t("ss_" + s.status))}${s.signed_at ? " · " + esc(dateTime(s.signed_at)) : ""}</div>
-          ${s.verified ? `<span class="badge st-completed" title="${esc([s.signer_info?.name, s.signer_info?.tin, s.signer_info?.serial].filter(Boolean).join(" · "))}">${esc(t("eimzo_verified"))}</span>` : ""}
-          ${s.sign_hash ? `<div class="hash" title="${esc(s.sign_hash)}">#${esc(s.sign_hash.slice(0, 12))}</div>` : ""}
-        </div>`).join("")}
-      </div>
-    </div>
-
-    <div class="card glass">
-      <div class="card-head"><h3>${esc(t("details"))}</h3>${requiredNow.size ? `<span class="muted"><span style="color:var(--red)">•</span> ${esc(t("required"))}</span>` : ""}</div>
-      <div class="fields">${fieldsOf(doc).map(fieldHtml).join("")}</div>
-    </div>
+    ${chainBlock(doc)}
+    ${fieldsBlock(doc, refs)}
 
     <div class="grid">
-      <div class="card glass">
-        <div class="card-head"><h3>${esc(t("materials"))} (${lines.length})</h3>
-          ${editLines ? `<button class="btn sm" id="add-line" style="margin-left:auto">${icon("plus")}${esc(t("add_line"))}</button>` : ""}</div>
-        <div class="table-wrap">
-          <table class="t lines">
-            <thead><tr>
-              <th>${esc(t("c_name"))}</th><th>${esc(t("c_account"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th>
-              <th class="num">${esc(t(wo ? "c_writeoff_qty" : isReq ? "c_requested" : "c_doc_qty"))}</th><th class="num">${esc(t(wo ? "c_written_off" : isReq ? "c_released" : "c_accepted"))}</th>
-              ${isReq ? `<th class="num">${esc(t(wo ? "c_held" : "c_balance"))}</th>` : ""}
-              <th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_sum"))}</th>
-              ${!isReq ? `<th class="num">${esc(t("c_vat_rate"))}</th><th class="num">${esc(t("total_vat"))}</th>` : ""}
-              ${editLines ? "<th></th>" : ""}
-            </tr></thead>
-            <tbody>${rows || `<tr><td colspan="11" class="empty">${esc(t("nothing_here"))}</td></tr>`}</tbody>
-            <tfoot><tr>
-              <td colspan="${isReq ? 8 : 7}">${esc(t("total"))}</td>
-              <td class="num">${money(total)}</td>
-              ${!isReq ? `<td class="num muted">${esc(t("vat"))} ${money(vatTotal)}</td><td class="num">${money(total + vatTotal)}</td>` : ""}
-              ${editLines ? "<td></td>" : ""}
-            </tr></tfoot>
-          </table>
-        </div>
-      </div>
+      ${linesBlock(doc, draftLines)}
       <div class="grid g-2">
         ${checksCard(doc)}
         <div class="card glass">
@@ -509,10 +541,134 @@ function pickMaterial(doc, onPick) {
         const q = el.querySelector("#pqty").value.replace(",", ".").trim();
         const pr = el.querySelector("#pprice").value.replace(",", ".").replace(/\s/g, "");
         if (!(Number(q) > 0) || !(Number(pr) >= 0)) return;
-        onPick(chosen, q, pr);
+        onPick(chosen, q, pr, avg[chosen.id]?.qty);
         close();
       });
       load();
     },
   });
 }
+
+// ------------------------------------------------------------------ new document (dialog)
+
+// A new document is filled in a dialog and exists only after "Save", with at least one material line: no empty
+// drafts. Closing the dialog (Esc, a click outside, Cancel) after filling something asks whether to save it.
+const STATION_TYPES = new Set(["requisition", "writeoff"]);
+
+export async function newDocDialog(type, { unitId = null } = {}) {
+  const u = session.user;
+  let units, cps;
+  try { [units, cps] = await Promise.all([api("/units"), type === "receipt" ? api("/counterparties") : []]); }
+  catch (e) { toast(errText(e), "err"); return; }
+  const refs = { units, cps };
+  const byId = (id) => units.find((x) => x.id === +id) || null;
+  // a station only asks; the material accountant chooses the warehouse. An act has no warehouse.
+  const wh = u.role === "station_head" || type === "writeoff" ? null : units.find((x) => x.kind === "warehouse") || null;
+  const ownUnit = STATION_TYPES.has(type) && u.role === "station_head" && u.unit?.id ? byId(u.unit.id) : null;
+  const vals = { warehouse_id: wh?.id ?? null, unit_id: (unitId ? +unitId : ownUnit?.id) ?? null };
+  const lines = [];
+  let touched = false;
+  // the chain as it will be: the first (station) step drops when the author is not the station head
+  let chain = (session.meta.chains[type] || []);
+  if (STATION_TYPES.has(type) && u.role !== "station_head") chain = chain.slice(1);
+  const steps = chain.map((s, i) => ({ step_no: i + 1, role: s.role, action: s.action, requires: s.requires || [], status: "waiting" }));
+  const locked = ownUnit ? ["unit_id"] : [];               // a station head writes only for the own station
+
+  const pseudo = () => {
+    const d = { doc_type: type, status: "draft", steps, lines_detail: [], checks: [], pending_step: null,
+      permissions: { edit_fields: FIELDS[type].filter((f) => !locked.includes(f)), edit_lines: true } };
+    for (const f of FIELDS[type]) d[f] = vals[f] ?? null;
+    d.warehouse = byId(vals.warehouse_id);
+    d.unit = byId(vals.unit_id);
+    d.counterparty = cps.find((c) => c.id === vals.counterparty_id) || null;
+    return d;
+  };
+
+  const save = async () => {
+    if (type === "writeoff" && !vals.unit_id) { toast(t("wo_pick_unit"), "err"); return false; }
+    if (!lines.length) {
+      toast(t("lines_need"), "err");
+      m.el.querySelector(".lines-card")?.classList.add("need");
+      return false;
+    }
+    if (lines.some((l) => !(Number(l.qty_requested) > 0))) { toast(t("lines_qty"), "err"); return false; }
+    const body = { doc_type: type, lines: lines.map((l) => ({ nomenclature_id: l.nomenclature.id, qty_requested: l.qty_requested, price: l.price, vat_rate: l.vat_rate })) };
+    for (const [k, v] of Object.entries(vals)) if (v !== null && v !== "") body[k] = v;
+    const btn = m.el.querySelector("#nd-save");
+    btn.disabled = true;
+    try {
+      const d = await api("/documents", { method: "POST", body });
+      m.close();
+      toast(t("saved"), "ok");
+      refreshQueue();
+      location.hash = `#/doc/${d.id}`;
+      return true;
+    } catch (err) { toast(errText(err), "err"); btn.disabled = false; return false; }
+  };
+
+  const body = () => `
+    <div class="nd-head">
+      <div><div class="muted">${esc(t(type + "_form"))}</div><h2>${esc(t(NEW_TITLE[type] || type))}</h2></div>
+      <button class="iconbtn" data-close title="${esc(t("close"))}">${icon("x")}</button>
+    </div>
+    <div class="nd-body">${fieldsBlock(pseudo(), refs)}${linesBlock(pseudo(), lines)}</div>
+    <div class="foot"><span class="muted" style="margin-right:auto">${esc(t("nd_hint"))}</span>
+      <button class="btn" data-close>${esc(t("cancel"))}</button>
+      <button class="btn primary" id="nd-save">${icon("check")}${esc(t("save"))}</button></div>`;
+
+  const paint = () => {
+    const scroll = m.el.querySelector(".nd-body")?.scrollTop || 0;
+    m.el.innerHTML = body();
+    m.el.querySelector(".nd-body").scrollTop = scroll;
+    wire();
+  };
+
+  function wire() {
+    const el = m.el;
+    el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => m.tryClose()));
+    el.querySelector("#nd-save").addEventListener("click", save);
+    el.querySelectorAll("[data-field]").forEach((inp) => inp.addEventListener("input", () => {
+      const f = inp.dataset.field;
+      let v = inp.value.trim();
+      if (f.endsWith("_id")) v = v ? +v : null;
+      vals[f] = v === "" ? null : v;
+      touched = true;
+      // the act's unit decides which materials can be listed: changing it empties the list
+      if (f === "unit_id" && type === "writeoff" && lines.length) { lines.length = 0; paint(); }
+      if (f === "warehouse_id" && isOut({ doc_type: type })) lines.forEach((l) => { l.balance = undefined; });
+    }));
+    el.querySelectorAll("[data-line-edit]").forEach((inp) => inp.addEventListener("input", () => {
+      lines[+inp.dataset.idx][inp.dataset.lineEdit] = inp.value.replace(",", ".").replace(/\s/g, "");
+      touched = true;
+    }));
+    el.querySelectorAll("[data-line-del]").forEach((b) => b.addEventListener("click", () => {
+      lines.splice(+b.dataset.lineDel, 1);
+      paint();
+    }));
+    el.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => {
+      if (type === "writeoff" && !vals.unit_id) { toast(t("wo_pick_unit"), "err"); return; }
+      pickMaterial(pseudo(), (nom, q, price, balance) => {
+        lines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: type === "receipt" ? "12" : "0", qty_actual: null, balance });
+        touched = true;
+        paint();
+      });
+    }));
+  }
+
+  const m = modal("", {
+    cls: "nd-modal",
+    guard: async () => {
+      if (!touched && !lines.length) return true;
+      const a = await askSave(t("nd_unsaved"));
+      if (a === "discard") return true;
+      if (a === "save") await save();          // on success save() has closed the dialog itself
+      return false;
+    },
+  });
+  // the [data-close] buttons are re-created on every repaint, so they call the guarded close here
+  m.tryClose = () => m.el.closest(".modal-back").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  paint();
+  m.el.querySelector("select, input")?.focus();
+}
+
+const NEW_TITLE = { requisition: "new_requisition", receipt: "new_receipt", transfer: "new_transfer", writeoff: "new_writeoff" };

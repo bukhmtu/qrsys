@@ -57,7 +57,7 @@ export async function render(view, _p, ctx) {
         </span>
       </div>
       <div class="table-wrap"><table class="t">
-        <thead><tr><th>${esc(t("u_username"))}</th><th>${esc(t("u_full_name"))}</th><th>${esc(t("u_role"))}</th><th>${esc(t("u_unit"))}</th><th>${esc(t("password"))}</th><th>${esc(t("u_status"))}</th><th>${esc(t("u_last_login"))}</th><th></th></tr></thead>
+        <thead><tr><th>${esc(t("u_full_name"))}</th><th>${esc(t("u_role"))}</th><th>${esc(t("u_unit"))}</th><th>${esc(t("u_username"))}</th><th>${esc(t("password"))}</th><th>${esc(t("u_status"))}</th><th>${esc(t("u_last_login"))}</th><th></th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
     </div>
@@ -80,10 +80,10 @@ export async function render(view, _p, ctx) {
     view.querySelector("#cnt").textContent = `${list.length}`;
     view.querySelector("#rows").innerHTML = list.slice(0, 400).map((u) => `
       <tr class="click" data-id="${u.id}">
-        <td class="code">${esc(u.username)}</td>
         <td><b>${esc(u.full_name)}</b>${u.position ? `<div class="muted">${esc(u.position)}</div>` : ""}</td>
         <td>${roleBadge(u.role)}</td>
         <td>${u.unit ? esc(u.unit.short_name) : `<span class="muted">—</span>`}</td>
+        <td class="code">${esc(u.username)}</td>
         <td style="white-space:nowrap">${pwCell(u)}</td>
         <td>${statusBadge(u)}</td>
         <td>${u.last_login_at ? esc(dateTime(u.last_login_at)) : `<span class="muted">${esc(t("u_never"))}</span>`}</td>

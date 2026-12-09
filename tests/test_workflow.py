@@ -130,3 +130,23 @@ class AdminRole(ApiTest):
         self.get("/system/status", user="bosh.buxgalter", status=403)
         r = self.c.get(f"/api/units/{u['id']}", headers=auth("admin"))
         self.assertEqual(r.json()["balance"], [])
+
+
+class EmptyDrafts(ApiTest):
+    default_user = "material.buxgalter"
+
+    def test_no_empty_documents_and_live_counter(self):
+        wh = self.get("/units?kind=warehouse")[0]["id"]
+        r = self.post("/documents", {"doc_type": "receipt", "warehouse_id": wh, "lines": []}, status=400)
+        self.assertEqual(r["detail"], "lines_required")
+        before = self.get("/changes")["v"]
+        nom = self.get("/nomenclature")[0]["id"]
+        d = self.post("/documents", {"doc_type": "receipt", "warehouse_id": wh,
+                                     "lines": [{"nomenclature_id": nom, "qty_requested": "2", "price": "10"}]})
+        after = self.get("/changes")["v"]
+        self.assertNotEqual(before, after)                          # open pages see the new document
+        r = self.patch(f"/documents/{d['id']}", {"lines": []}, status=400)
+        self.assertEqual(r["detail"], "lines_required")
+        self.assertEqual(self.c.get("/api/changes").status_code, 401)
+        chain = self.get("/meta")["chains"]["receipt"][0]
+        self.assertIn("corr_account", chain["requires"])
