@@ -117,3 +117,25 @@ class Photos(ApiTest):
         self.assertEqual((r.status_code, r.headers["content-type"], r.content), (200, "image/png", png))
         with SessionLocal() as db:
             self.assertEqual(db.get(AssetPhoto, a["id"]).data, png)       # not a file on disk
+
+
+class IdenticalPieces(ApiTest):
+    """100 identical things that arrived together: each its own inventory number, so each its own QR."""
+    default_user = "material.buxgalter"
+
+    def test_each_piece_gets_its_own_number(self):
+        a = self.post("/assets", {"category": "monitor", "name": "Monitor Dell P2422H", "department": "Sinov bo'limi",
+                                  "quantity": 100})
+        nos = [x["inv_no"] for x in a["batch"]]
+        self.assertEqual((len(nos), len(set(nos)), a["inv_no"]), (100, 100, nos[0]))
+        seqs = [int(n.rsplit("-", 1)[1]) for n in nos]
+        self.assertEqual(seqs, list(range(seqs[0], seqs[0] + 100)))          # consecutive
+        qr = {self.c.get(f"/api/qr/{n}.svg").content for n in nos[:3]}
+        self.assertEqual(len(qr), 3)                                          # three different QR pictures
+        self.assertEqual(self.get(f"/assets/{nos[-1]}")["name"], "Monitor Dell P2422H")
+
+    def test_serial_only_for_one(self):
+        r = self.c.post("/api/assets", headers=auth(self.default_user),
+                        json={"category": "monitor", "name": "X", "serial": "SN1", "quantity": 2})
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "serial_with_quantity"))
+        self.assertNotIn("batch", self.post("/assets", {"category": "monitor", "name": "Y", "serial": "SN-ONE"}))

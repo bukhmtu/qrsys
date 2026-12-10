@@ -112,15 +112,13 @@ async function renderCard(view, { inv, query }, ctx) {
   view.querySelector("#found")?.addEventListener("click", () => run(() => api(`/inventory/sessions/${it.session_id}/items/${it.id}`, { method: "POST", body: { result: "found" } })));
   view.querySelector("#apply")?.addEventListener("click", () => run(() => api(`/inventory/sessions/${it.session_id}/items/${it.id}`, { method: "POST", body: { apply_location: true } })));
   view.querySelector("#print")?.addEventListener("click", () => {
-    let copies = 1;
+    // one label: every piece has its own number and QR, so a label is never printed for two things
     const m = modal(`<h2>${esc(t("inv_reprint"))}</h2><div class="muted">${esc(t("inv_label_size"))}</div>
       <div class="lbl-stage" style="margin-top:14px" id="pv"></div>
-      <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><span>${esc(t("inv_copies"))}</span>
-        <div class="stepper"><button data-d="-1">−</button><b id="cp">1</b><button data-d="1">+</button></div></div>
+      <div class="check info" style="margin-top:14px"><span class="dot"></span><span>${esc(t("inv_one_label"))}</span></div>
       <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go">${icon("printer")}${esc(t("confirm"))}</button></div>`);
     qrSvg(a.inv_no).then((svg) => { m.el.querySelector("#pv").innerHTML = labelHtml(a, svg, meta); });
-    m.el.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { copies = Math.min(20, Math.max(1, copies + +b.dataset.d)); m.el.querySelector("#cp").textContent = copies; }));
-    m.el.querySelector("#go").addEventListener("click", () => { m.close(); run(() => printAndRecord([a], copies)); });
+    m.el.querySelector("#go").addEventListener("click", () => { m.close(); run(() => printAndRecord([a])); });
   });
   view.querySelector("#status")?.addEventListener("click", () => {
     const m = modal(`<h2>${esc(t("inv_change_status"))}</h2>
@@ -257,7 +255,7 @@ async function renderNew(view, { query }, ctx) {
   if (!canWriteAssets()) { view.innerHTML = `<div class="card glass empty">${esc(t("e_forbidden") !== "e_forbidden" ? t("e_forbidden") : "403")}</div>`; return; }
   const room = sess ? sessionStorage.getItem(`qrsys.room.${sess.id}`) || "" : "";
   const draft = { category: "computer", status: "working", department: sess?.department || "", location: room, year_in: new Date().getFullYear() };
-  let copies = 1;
+  let count = 1;                 // identical pieces: each gets its own inventory number and QR
   let photo = null;
 
   view.innerHTML = `
@@ -279,8 +277,9 @@ async function renderNew(view, { query }, ctx) {
           <div class="card-head"><h3>${esc(t("inv_label_preview"))}</h3><span class="muted">50×30 mm</span></div>
           <div class="lbl-stage" id="pv"></div>
           <div class="muted" style="margin-top:12px">${esc(t("inv_label_size"))}</div>
-          <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><span>${esc(t("inv_copies"))}</span>
-            <div class="stepper"><button type="button" data-d="-1">−</button><b id="cp">1</b><button type="button" data-d="1">+</button></div></div>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><span>${esc(t("inv_qty"))}</span>
+            <div class="stepper"><button type="button" data-d="-1">−</button><input id="cp" class="cell" inputmode="numeric" value="1" style="width:64px;text-align:center"><button type="button" data-d="1">+</button></div></div>
+          <div class="muted" style="margin-top:8px;font-size:13px">${esc(t("inv_qty_hint"))}</div>
           <div class="sep"></div>
           <div class="actlist">
             <button class="btn primary" id="saveprint" style="justify-content:center">${icon("printer")}${esc(t("inv_save_print"))}</button>
@@ -303,7 +302,10 @@ async function renderNew(view, { query }, ctx) {
     preview();
   });
   wireStatusSeg(form, preview);
-  view.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { copies = Math.min(20, Math.max(1, copies + +b.dataset.d)); view.querySelector("#cp").textContent = copies; }));
+  const cp = view.querySelector("#cp");
+  const setCount = (n) => { count = Math.min(500, Math.max(1, Math.floor(n) || 1)); cp.value = count; };
+  view.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => setCount(count + +b.dataset.d)));
+  cp.addEventListener("change", () => setCount(Number(cp.value)));
   view.querySelector("#photo").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -315,13 +317,17 @@ async function renderNew(view, { query }, ctx) {
   const save = async (andPrint, btn) => {
     const body = readForm(form);
     if (!body.name && !body.brand_model) { toast(t("e_name_required"), "err"); form.querySelector('[name="name"]').focus(); return; }
+    setCount(Number(cp.value));
+    if (count > 1 && body.serial) { toast(t("e_serial_with_quantity"), "err"); form.querySelector('[name="serial"]').focus(); return; }
     btn.disabled = true;
     try {
-      let a = await api("/assets", { method: "POST", body: { ...body, session_id: sess?.id || null } });
-      if (photo) a = await upload(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { file: photo }).catch(() => a);
-      if (andPrint) await printAndRecord([a], copies);
-      toast(`${t("inv_saved")}: ${a.inv_no}`, "ok");
-      location.hash = sess ? `#/inventory/s/${sess.id}` : `#/a/${a.inv_no}`;
+      let a = await api("/assets", { method: "POST", body: { ...body, quantity: count, session_id: sess?.id || null } });
+      const all = a.batch || [a];
+      if (photo) for (const x of all) await upload(`/assets/${encodeURIComponent(x.inv_no)}/photo`, { file: photo }).catch(() => null);
+      if (andPrint) await printAndRecord(all);          // one label per piece, each with its own QR
+      toast(all.length > 1 ? t("inv_saved_many", { n: all.length, from: all[0].inv_no, to: all[all.length - 1].inv_no })
+        : `${t("inv_saved")}: ${a.inv_no}`, "ok");
+      location.hash = sess ? `#/inventory/s/${sess.id}` : all.length > 1 ? "#/inventory" : `#/a/${a.inv_no}`;
     } catch (err) { toast(errText(err), "err"); btn.disabled = false; }
   };
   view.querySelector("#saveprint").addEventListener("click", (e) => save(true, e.currentTarget));

@@ -314,6 +314,8 @@ class AssetIn(BaseModel):
     specs: dict[str, str] | None = None
     notes: str | None = Field(default=None, max_length=4000)
     session_id: int | None = None          # registered during an inventory count
+    # identical pieces arriving together: each becomes its own asset with its own inventory number and QR
+    quantity: int = Field(default=1, ge=1, le=500)
 
 
 def _validate(data: dict) -> None:
@@ -328,10 +330,12 @@ def _validate(data: dict) -> None:
 @router.post("/assets")
 def create_asset(body: AssetIn, request: Request, user: User = Depends(require(*WRITE_ROLES)),
                  db: Session = Depends(get_db)):
-    data = {k: clean(v) for k, v in body.model_dump(exclude={"session_id"}).items()}
+    data = {k: clean(v) for k, v in body.model_dump(exclude={"session_id", "quantity"}).items()}
     _validate(data)
     if not data.get("name") and not data.get("brand_model"):
         raise HTTPException(400, "name_required")
+    if body.quantity > 1 and data.get("serial"):        # a serial number belongs to one piece
+        raise HTTPException(400, "serial_with_quantity")
     session = None
     if body.session_id:
         session = load_session(db, user, body.session_id)
@@ -345,19 +349,30 @@ def create_asset(body: AssetIn, request: Request, user: User = Depends(require(*
     if session and not data.get("department"):
         data["department"] = session.department
     seq = next_seq(db, user.org_id)
-    a = Asset(org_id=user.org_id, seq=seq, inv_no=make_inv_no(data["account"], seq, org_prefix(db, user.org_id)), created_by=user.id,
-              unit_id=unit_for_department(db, user.org_id, data.get("department")), **data)
-    db.add(a)
-    db.flush()
-    event(db, user, a, "created", {"inv_no": a.inv_no}, session.id if session else None)
-    if session:
-        now = utcnow()
-        a.last_seen_at = now
-        db.add(InventoryItem(session_id=session.id, asset_id=a.id, result="new", found_department=a.department,
-                             found_location=a.location, found_status=a.status, scanned_at=now, scanned_by=user.id))
-    audit(db, user, "create", "asset", a.id, client_ip(request), {"inv_no": a.inv_no})
+    prefix = org_prefix(db, user.org_id)
+    unit_id = unit_for_department(db, user.org_id, data.get("department"))
+    made = []
+    for _ in range(body.quantity):
+        a = Asset(org_id=user.org_id, seq=seq, inv_no=make_inv_no(data["account"], seq, prefix), created_by=user.id,
+                  unit_id=unit_id, **data)
+        db.add(a)
+        db.flush()
+        event(db, user, a, "created", {"inv_no": a.inv_no}, session.id if session else None)
+        if session:
+            now = utcnow()
+            a.last_seen_at = now
+            db.add(InventoryItem(session_id=session.id, asset_id=a.id, result="new", found_department=a.department,
+                                 found_location=a.location, found_status=a.status, scanned_at=now, scanned_by=user.id))
+        made.append(a)
+        seq += 1
+    first = made[0]
+    audit(db, user, "create", "asset", first.id, client_ip(request),
+          {"inv_no": first.inv_no} if len(made) == 1 else {"inv_no": first.inv_no, "to": made[-1].inv_no, "count": len(made)})
     db.commit()
-    return asset_full(db, a)
+    out = asset_full(db, first)
+    if len(made) > 1:
+        out["batch"] = [asset_row(a) for a in made]
+    return out
 
 
 class RenameIn(BaseModel):
