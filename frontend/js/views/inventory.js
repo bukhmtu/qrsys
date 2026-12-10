@@ -198,29 +198,105 @@ async function renderHome(view, { query }, ctx) {
   paint();
 }
 
+// ------------------------------------------------------------------ choosing a place
+
+const PLACE_ICON = { station: "train", department: "users", facility: "building", warehouse: "warehouse" };
+const PLACE_KINDS = ["station", "department", "facility", "warehouse"];
+const PREVIEW = 6;              // places per group on the "all" tab; the rest behind "N more"
+const CYR = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m",
+  н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "i",
+  ь: "", э: "e", ю: "yu", я: "ya", ў: "o", қ: "q", ғ: "g", ҳ: "h" };
+// One spelling for search: Cyrillic to Latin, without apostrophes, so "Bux" finds "Бухоро" and "yol" finds "Yo'l".
+const fold = (s) => String(s || "").toLowerCase().replace(/[а-яёўқғҳ]/g, (c) => CYR[c] ?? c).replace(/['ʻʼ‘’`]/g, "").replace(/\s+/g, " ").trim();
+
+// Stations, departments, enterprises and warehouses in tabs with a search; each place shows how much equipment
+// it has and when it was last checked. Picking one folds the panel into a card with a "change" button.
+// allowNew lets a name that is not on the list be typed and used.
+function placePicker(host, meta, { onPick, allowNew = false } = {}) {
+  const places = meta.places || meta.departments.map((d) => ({ name: d, kind: "department", n: meta.dep_counts?.[d] || 0, last: meta.last_counts?.[d] || null }));
+  const kinds = PLACE_KINDS.filter((k) => places.some((p) => p.kind === k));
+  const st = { tab: "all", q: "", picked: null };
+  const byName = new Map(places.map((p) => [p.name, p]));
+  const sub = (p) => p.n ? `${t("inv_dep_n", { n: p.n })}${p.last ? " · " + date(p.last) : ""}` : t("pl_empty");
+  const card = (p) => `<button type="button" class="place${p.n ? "" : " empty"}" data-name="${esc(p.name)}" title="${esc(p.name)}">
+      <span class="place-ico k-${esc(p.kind)}">${icon(PLACE_ICON[p.kind] || "pin")}</span>
+      <span class="place-txt"><b>${esc(p.name)}</b><small>${esc(sub(p))}</small></span></button>`;
+  const order = (a, b) => (b.n > 0) - (a.n > 0);         // places with equipment first, then by name (already sorted)
+  host.innerHTML = `<div class="pp">
+      <div class="pp-chosen" hidden></div>
+      <div class="pp-open">
+        <label class="search pp-q">${icon("search")}<input placeholder="${esc(t("pl_search"))}" autocomplete="off"></label>
+        <div class="pp-tabs">${["all", ...kinds].map((k) => `<button type="button" data-k="${k}">${esc(t("pl_" + k))}<span class="n">${k === "all" ? places.length : places.filter((p) => p.kind === k).length}</span></button>`).join("")}</div>
+        <div class="pp-list"></div>
+      </div></div>`;
+  const $ = (s) => host.querySelector(s);
+  const paint = () => {
+    host.querySelectorAll(".pp-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.k === st.tab));
+    const q = fold(st.q);
+    const hit = places.filter((p) => !q || fold(p.name).includes(q));
+    const groups = (st.tab === "all" ? kinds : [st.tab]).map((k) => [k, hit.filter((p) => p.kind === k).sort(order)]).filter(([, l]) => l.length);
+    const exact = places.some((p) => fold(p.name) === q);
+    let html = groups.map(([k, l]) => {
+      const cut = st.tab === "all" && !q && l.length > PREVIEW;
+      return `<div class="pp-group">${st.tab === "all" ? `<div class="pp-h">${icon(PLACE_ICON[k])}${esc(t("pl_" + k))}<span>${l.length}</span></div>` : ""}
+        <div class="pp-grid">${(cut ? l.slice(0, PREVIEW) : l).map(card).join("")}</div>
+        ${cut ? `<button type="button" class="pp-more" data-k="${k}">${esc(t("pl_more", { n: l.length - PREVIEW }))} →</button>` : ""}</div>`;
+    }).join("");
+    if (allowNew && q && !exact) html += `<button type="button" class="place pp-new" data-new="1">${icon("plus")}<span class="place-txt"><b>${esc(t("pl_use", { q: st.q.trim() }))}</b><small>${esc(t("pl_use_hint"))}</small></span></button>`;
+    $(".pp-list").innerHTML = html || `<div class="pp-none">${esc(t("pl_nothing"))}</div>`;
+  };
+  const pick = (name) => {
+    const p = byName.get(name) || { name, kind: "department", n: 0, last: null };
+    st.picked = p;
+    $(".pp-open").hidden = true;
+    const c = $(".pp-chosen");
+    c.hidden = false;
+    c.innerHTML = `<span class="place-ico k-${esc(p.kind)}">${icon(PLACE_ICON[p.kind] || "pin")}</span>
+      <span class="place-txt"><small>${esc(t("pl_" + p.kind + "_one"))}</small><b>${esc(p.name)}</b><small>${esc(sub(p))}</small></span>
+      <button type="button" class="btn sm">${icon("pen")}${esc(t("pl_change"))}</button>`;
+    c.querySelector("button").addEventListener("click", () => { st.picked = null; c.hidden = true; $(".pp-open").hidden = false; onPick?.(null); $(".pp-q input").focus(); });
+    onPick?.(p);
+  };
+  $(".pp-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { st.tab = b.dataset.k; paint(); } });
+  $(".pp-list").addEventListener("click", (e) => {
+    const more = e.target.closest(".pp-more");
+    if (more) { st.tab = more.dataset.k; paint(); return; }
+    const b = e.target.closest(".place");
+    if (b) pick(b.dataset.new ? st.q.trim() : b.dataset.name);
+  });
+  $(".pp-q input").addEventListener("input", (e) => { st.q = e.target.value; paint(); });
+  $(".pp-q input").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const first = $(".pp-list .place");
+    if (first) first.click();
+  });
+  paint();
+  return { value: () => st.picked?.name || "", place: () => st.picked };
+}
+
 // ------------------------------------------------------------------ re-check a place (a year later)
 
 // Pick a station, enterprise or department: its equipment is listed; starting opens (or continues) a check of it,
 // where tapping a thing opens the camera, and the scan shows its photo and marks it found.
 function recheckDialog(meta, assets) {
-  const counts = meta.dep_counts || {};
   const last = meta.last_counts || {};
   const live = assets.filter((a) => a.status !== "written_off");
-  const deps = meta.departments.filter((d) => counts[d]);
   const m = modal(`
     <h2>${esc(t("rc_title"))}</h2>
     <div class="muted">${esc(t("rc_hint"))}</div>
-    <div class="field" style="margin-top:14px"><label>${esc(t("inv_dep_or_unit"))}</label>
-      <input class="input" id="dep" list="rcdeps" autocomplete="off" placeholder="${esc(t("inv_dep_placeholder"))}">
-      <datalist id="rcdeps">${deps.map((d) => `<option value="${esc(d)}" label="${esc(t("inv_dep_n", { n: counts[d] }))}${last[d] ? " · " + esc(date(last[d])) : ""}"></option>`).join("")}</datalist></div>
+    <div id="pp" style="margin-top:14px"></div>
     <div id="rcinfo" style="margin-top:12px"></div>
     <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go" disabled>${icon("scan")}${esc(t("rc_start"))}</button></div>`, { wide: true });
   const el = m.el;
   let list = [];
-  const sync = () => {
-    const dep = el.querySelector("#dep").value.trim();
+  let dep = "";
+  const go = el.querySelector("#go");
+  const sync = (p) => {
+    dep = p?.name || "";
     list = live.filter((a) => a.department === dep).sort((x, y) => x.inv_no.localeCompare(y.inv_no));
-    el.querySelector("#go").disabled = !list.length;
+    go.disabled = !dep;
+    go.innerHTML = dep && !list.length ? `${icon("camera")}${esc(t("rc_start_initial"))}` : `${icon("scan")}${esc(t("rc_start"))}`;
     el.querySelector("#rcinfo").innerHTML = !dep ? "" : !list.length
       ? `<div class="check warn"><span class="dot"></span><span>${esc(t("rc_none"))}</span></div>`
       : `<div class="check info"><span class="dot"></span><span>${esc(t("rc_found", { n: list.length, d: last[dep] ? date(last[dep]) : t("rc_never") }))}</span></div>
@@ -232,17 +308,17 @@ function recheckDialog(meta, assets) {
     el.querySelectorAll("#rcinfo tr[data-inv]").forEach((tr) => tr.addEventListener("click", () => start(tr.dataset.inv)));
   };
   const start = async (inv) => {
-    el.querySelector("#go").disabled = true;
+    go.disabled = true;
     try {
-      const s = await api("/inventory/sessions", { method: "POST", body: { kind: "check", reuse_open: true,
-        department: el.querySelector("#dep").value.trim(), commission: session.user.full_name } });
+      const s = await api("/inventory/sessions", { method: "POST", body: { kind: list.length ? "check" : "initial", reuse_open: true,
+        department: dep, commission: session.user.full_name } });
       m.close();
       toast(s.reused ? t("rc_continued", { n: s.number }) : t("inv_session_created", { n: s.number }), "ok");
       location.hash = `#/inventory/s/${s.id}${inv ? `?scan=${encodeURIComponent(inv)}` : ""}`;   // tapped a thing: scan it now
-    } catch (err) { toast(errText(err), "err"); el.querySelector("#go").disabled = false; }
+    } catch (err) { toast(errText(err), "err"); go.disabled = false; }
   };
-  el.querySelector("#dep").addEventListener("input", sync);
-  el.querySelector("#go").addEventListener("click", () => start(null));
+  placePicker(el.querySelector("#pp"), meta, { onPick: sync });
+  go.addEventListener("click", () => start(null));
 }
 
 // What a scan found: its photo and details, marked found; the dates of every stock-take that saw it.
@@ -325,8 +401,7 @@ function newSessionDialog(meta) {
     </div>
     <div class="grid" style="gap:14px;margin-top:14px">
       <div class="field"><label>${esc(t("inv_dep_or_unit"))}</label>
-        <input class="input" id="dep" list="deplist" autocomplete="off" placeholder="${esc(t("inv_dep_placeholder"))}">
-        <datalist id="deplist">${meta.departments.map((d) => `<option value="${esc(d)}" label="${esc(t("inv_dep_n", { n: counts[d] || 0 }))}${last[d] ? " · " + esc(date(last[d])) : ""}"></option>`).join("")}${(meta.units || []).map((u) => `<option value="${esc(u)}" label="${esc(t("inv_dep_empty"))}"></option>`).join("")}</datalist>
+        <div id="pp"></div>
         <div class="muted" id="dephint" style="margin-top:6px;font-size:13px"></div></div>
       <div class="grid g-2" style="gap:14px">
         <div class="field" id="catf"><label>${esc(t("a_category"))}</label><select class="input" id="cat"><option value="">${esc(t("inv_category_all"))}</option>${Object.keys(meta.categories).filter((c) => meta.counts[c]).map((c) => `<option value="${c}">${esc(t("cat_" + c))}</option>`).join("")}</select></div>
@@ -334,30 +409,28 @@ function newSessionDialog(meta) {
       </div>
       <div class="field"><label>${esc(t("inv_commission"))} <span class="muted">· ${esc(t("inv_commission_hint"))}</span></label><textarea class="input" id="com" rows="3">${esc(session.user.full_name)}</textarea></div>
     </div>
-    <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go">${icon("check")}${esc(t("confirm"))}</button></div>`);
+    <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go">${icon("check")}${esc(t("confirm"))}</button></div>`, { wide: true });
   const el = m.el;
   const kind = () => el.querySelector('[name="kind"]:checked').value;
+  let picker = null;
   const sync = () => {
-    const dep = el.querySelector("#dep").value.trim();
+    const dep = picker?.value() || "";
     const n = counts[dep] || 0;
     el.querySelector("#catf").style.display = kind() === "initial" ? "none" : "";
     el.querySelector("#dephint").textContent = !dep ? (kind() === "initial" ? t("inv_initial_needs_dep") : t("inv_scope_all"))
       : n ? t("inv_dep_has", { n, d: last[dep] ? date(last[dep]) : "—" }) : t("inv_dep_none");
   };
-  el.querySelector("#dep").addEventListener("input", () => {
-    const dep = el.querySelector("#dep").value.trim();
-    if (dep && (dep in counts || (meta.units || []).includes(dep))) {          // picked from the list: suggest the kind
-      el.querySelector(`[name="kind"][value="${counts[dep] ? "check" : "initial"}"]`).checked = true;
-    }
+  picker = placePicker(el.querySelector("#pp"), meta, { allowNew: true, onPick: (p) => {
+    if (p) el.querySelector(`[name="kind"][value="${p.n ? "check" : "initial"}"]`).checked = true;   // suggest the kind
     sync();
-  });
+  } });
   el.querySelectorAll('[name="kind"]').forEach((r) => r.addEventListener("change", sync));
   sync();
   el.querySelector("#go").addEventListener("click", async () => {
     try {
       const initial = kind() === "initial";
       const s = await api("/inventory/sessions", { method: "POST", body: { kind: kind(),
-        department: el.querySelector("#dep").value.trim() || null, category: initial ? null : el.querySelector("#cat").value || null,
+        department: picker.value() || null, category: initial ? null : el.querySelector("#cat").value || null,
         on_date: m.el.querySelector("#dt").value || null, commission: m.el.querySelector("#com").value } });
       m.close();
       toast(t("inv_session_created", { n: s.number }), "ok");

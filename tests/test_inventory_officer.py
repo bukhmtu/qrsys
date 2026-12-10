@@ -66,3 +66,13 @@ class InventoryOfficer(ApiTest):
         self.post(f"/inventory/sessions/{a['id']}/close", user=me)
         c = self.post("/inventory/sessions", {"department": dep, "kind": "check", "reuse_open": True}, user=me)
         self.assertNotEqual(c["id"], a["id"])                                  # closed: a new one starts
+
+    def test_places_grouped_by_kind(self):
+        me = self.officer()
+        meta = self.get("/assets/meta", user=me)
+        kinds = {p["name"]: p["kind"] for p in meta["places"]}
+        for u in self.get("/units"):
+            if u["is_active"]:
+                self.assertEqual(kinds.get(u["short_name"]), u["kind"] if u["kind"] in ("station", "facility", "warehouse") else "department")
+        for d, n in meta["dep_counts"].items():                      # every department with equipment is a place
+            self.assertEqual(next(p["n"] for p in meta["places"] if p["name"] == d), n)

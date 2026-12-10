@@ -266,6 +266,21 @@ def qr_svg(code: str, request: Request):
 
 # ------------------------------------------------------------------ assets
 
+PLACE_KINDS = ("station", "department", "facility", "warehouse")
+
+
+def place_list(deps, counts: dict, last: dict, unit_rows) -> list[dict]:
+    """Every place a stock-take can visit, with its kind: the departments written on the equipment (a name that is
+    also a unit takes that unit's kind: station, enterprise, warehouse) and every active unit, empty ones too."""
+    kind_of = {}
+    for u in unit_rows:
+        for n in (u.name, u.short_name):
+            kind_of.setdefault(n, u.kind if u.kind in PLACE_KINDS else "department")
+    names = set(deps) | {u.short_name for u in unit_rows}
+    return sorted(({"name": n, "kind": kind_of.get(n, "department"), "n": counts.get(n, 0),
+                    "last": str(last[n]) if last.get(n) else None} for n in names), key=lambda p: sort_key(p["name"]))
+
+
 @router.get("/assets/meta")
 def assets_meta(user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     dep_counts = dict(db.execute(select(Asset.department, func.count()).where(
@@ -276,7 +291,10 @@ def assets_meta(user: User = Depends(asset_reader), db: Session = Depends(get_db
     last = dict(db.execute(select(InventorySession.department, func.max(InventorySession.on_date)).where(
         InventorySession.org_id == user.org_id, InventorySession.department.is_not(None))
         .group_by(InventorySession.department)).all())
-    units = db.scalars(select(Unit.short_name).where(Unit.org_id == user.org_id, Unit.is_active.is_(True))).all()
+    unit_rows = db.execute(select(Unit.short_name, Unit.name, Unit.kind).where(
+        Unit.org_id == user.org_id, Unit.is_active.is_(True))).all()
+    units = [u.short_name for u in unit_rows]
+    places = place_list(deps, dep_counts, last, unit_rows)
     counts = dict(db.execute(select(Asset.category, func.count()).where(
         Asset.org_id == user.org_id, Asset.status != "written_off").group_by(Asset.category)).all())
     status = dict(db.execute(select(Asset.status, func.count()).where(Asset.org_id == user.org_id)
@@ -288,6 +306,7 @@ def assets_meta(user: User = Depends(asset_reader), db: Session = Depends(get_db
             "categories": CATEGORIES, "accounts": ACCOUNTS, "statuses": STATUSES, "results": RESULTS,
             "departments": sorted(deps, key=sort_key), "dep_counts": dep_counts,
             "last_counts": {k: str(v) for k, v in last.items()}, "units": sorted(set(units) - set(deps), key=sort_key),
+            "places": places,
             "counts": counts, "by_status": status, "labeled": labeled,
             "prefix": org.asset_prefix or ASSET_PREFIX, "public_url": PUBLIC_URL,
             "can_write": user.role in WRITE_ROLES}

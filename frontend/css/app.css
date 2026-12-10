@@ -806,3 +806,57 @@ input[type="file"]::file-selector-button { font: 600 12.5px var(--font); color: 
 .found-photo svg { width: 48px; height: 48px; }
 .found-photo.has { background-size: cover; }
 @media (max-width: 620px) { .found-card { grid-template-columns: 1fr; } .found-photo { max-height: 46vh; width: 100%; } }
+
+/* choosing a place: stations, departments, enterprises and warehouses in tabs */
+.pp-open { display: flex; flex-direction: column; gap: 10px; }
+.pp-open[hidden], .pp-chosen[hidden] { display: none; }
+.pp-q { height: 40px; }
+.pp-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.pp-tabs button { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s; }
+.pp-tabs button:hover { background: var(--hover); }
+.pp-tabs button .n { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--line); color: var(--text-3); }
+.pp-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.pp-tabs button.on .n { background: rgba(255, 255, 255, .22); color: #fff; }
+.pp-list { max-height: min(46vh, 420px); overflow: auto; padding: 2px; margin: 0 -2px; }
+.pp-group + .pp-group { margin-top: 14px; }
+.pp-h { display: flex; align-items: center; gap: 7px; margin: 0 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: .03em;
+  text-transform: uppercase; color: var(--text-3); }
+.pp-h svg { width: 14px; height: 14px; }
+.pp-h span { font-weight: 500; }
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.place { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 9px 11px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text); font: inherit;
+  cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.place:hover { border-color: var(--accent); background: var(--accent-soft); }
+.place:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.place.empty .place-txt small { color: var(--text-3); font-style: italic; }
+.place-ico { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent); }
+.place-ico svg { width: 17px; height: 17px; }
+.place-ico.k-station { background: color-mix(in srgb, #2f6fd6 14%, transparent); color: #2f6fd6; }
+.place-ico.k-facility { background: color-mix(in srgb, var(--accent-2) 14%, transparent); color: var(--accent-2); }
+.place-ico.k-warehouse { background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); }
+.place-txt { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.place-txt b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-txt small { font-size: 12px; color: var(--text-2); }
+.pp-more { margin-top: 8px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; padding: 4px 2px; }
+.pp-more:hover { text-decoration: underline; }
+.pp-new { margin-top: 10px; border-style: dashed; }
+.pp-new > svg { width: 18px; height: 18px; color: var(--accent); margin: 0 8px; }
+.pp-none { padding: 22px; text-align: center; color: var(--text-3); }
+.pp-chosen { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius-lg);
+  border: 1.5px solid var(--accent); background: var(--accent-soft); }
+.pp-chosen .place-ico { width: 42px; height: 42px; border-radius: 11px; background: var(--surface); }
+.pp-chosen .place-ico svg { width: 20px; height: 20px; }
+.pp-chosen .place-txt { flex: 1; }
+.pp-chosen .place-txt b { font-size: 15px; white-space: normal; }
+.pp-chosen .place-txt small:first-child { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+@media (max-width: 560px) {
+  .pp-grid { grid-template-columns: 1fr; gap: 6px; } .pp-list { max-height: 50vh; }
+  .pp-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
+  .pp-tabs button { flex: none; }
+  .place { padding: 8px 10px; }
+}
