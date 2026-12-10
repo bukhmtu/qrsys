@@ -854,7 +854,7 @@ def _receipt_plan(db: Session, d: Document) -> tuple[list[dict], list[Asset]]:
 
 
 @app.get("/api/documents/{doc_id}/assets")
-def receipt_assets(doc_id: int, user: User = Depends(require(*assets.WRITE_ROLES)), db: Session = Depends(get_db)):
+def receipt_assets(doc_id: int, user: User = Depends(require(*assets.ACCOUNTING_ROLES)), db: Session = Depends(get_db)):
     plan, made = _receipt_plan(db, _accepted_receipt(db, doc_id, user))
     return {"lines": plan, "assets": [assets.asset_row(a) for a in made]}
 
@@ -865,7 +865,7 @@ class ReceiptAssetsIn(BaseModel):
 
 @app.post("/api/documents/{doc_id}/assets")
 def make_receipt_assets(doc_id: int, body: ReceiptAssetsIn, request: Request,
-                        user: User = Depends(require(*assets.WRITE_ROLES)), db: Session = Depends(get_db)):
+                        user: User = Depends(require(*assets.ACCOUNTING_ROLES)), db: Session = Depends(get_db)):
     d = _accepted_receipt(db, doc_id, user)
     plan, _ = _receipt_plan(db, d)
     want = [p for p in plan if p["line_id"] in set(body.lines) and p["pieces"] > p["existing"]]

@@ -108,4 +108,6 @@ export async function printAndRecord(assets, copies = 1) {
   return api("/labels/printed", { method: "POST", body: { codes: assets.map((a) => a.inv_no) } });
 }
 
-export const canWriteAssets = () => ["chief_accountant", "accountant", "storekeeper"].includes(session.user?.role);
+export const canWriteAssets = () => ["chief_accountant", "accountant", "storekeeper", "inventory_officer"].includes(session.user?.role);
+// transfer acts between departments are accounting documents: not for the inventory officer
+export const canMoveAssets = () => ["chief_accountant", "accountant", "storekeeper"].includes(session.user?.role);

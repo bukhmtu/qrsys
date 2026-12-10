@@ -3,7 +3,7 @@ export default {
   uz: {
     users: "Foydalanuvchilar", users_sub: "Har bir xodimga shaxsiy login · rol · bo'linma",
     role_admin: "Administrator", role_chief_accountant: "Bosh buxgalter", role_accountant: "Material buxgalter",
-    role_director: "Ruxsat beruvchi rahbar", role_storekeeper: "Omborxona", role_station_head: "Stansiya boshlig'i",
+    role_director: "Ruxsat beruvchi rahbar", role_inventory_officer: "Inventarizatsiya xodimi", role_storekeeper: "Omborxona", role_station_head: "Stansiya boshlig'i",
     u_full_name: "F.I.Sh.", u_username: "Login", u_position: "Lavozim", u_role: "Rol", u_unit: "Bo'linma / bekat", u_pinfl: "JShShIR",
     u_phone: "Telefon", u_locale: "Interfeys tili", u_last_login: "Oxirgi kirish", u_status: "Holat", u_active: "Faol",
     u_username_auto: "bo'sh qoldirsangiz — avtomatik", u_pinfl_hint: "E-IMZO sertifikatidagi JShShIR bilan solishtiriladi",
@@ -49,7 +49,7 @@ export default {
   ru: {
     users: "Пользователи", users_sub: "Личный логин каждому сотруднику · роль · подразделение",
     role_admin: "Администратор", role_chief_accountant: "Главный бухгалтер", role_accountant: "Материальный бухгалтер",
-    role_director: "Разрешающий руководитель", role_storekeeper: "Склад", role_station_head: "Начальник станции",
+    role_director: "Разрешающий руководитель", role_inventory_officer: "Инвентаризатор", role_storekeeper: "Склад", role_station_head: "Начальник станции",
     u_full_name: "Ф.И.О.", u_username: "Логин", u_position: "Должность", u_role: "Роль", u_unit: "Подразделение / станция", u_pinfl: "ПИНФЛ",
     u_phone: "Телефон", u_locale: "Язык интерфейса", u_last_login: "Последний вход", u_status: "Статус", u_active: "Активен",
     u_username_auto: "оставьте пустым — автоматически", u_pinfl_hint: "Сверяется с ПИНФЛ в сертификате E-IMZO",

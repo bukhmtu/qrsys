@@ -19,6 +19,7 @@ ROLES = {
     "storekeeper": "Omborxona",
     "station_head": "Stansiya boshlig'i",
     "director": "Ruxsat beruvchi rahbar",
+    "inventory_officer": "Inventarizatsiya xodimi",
     "admin": "Administrator",
 }
 

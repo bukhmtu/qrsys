@@ -19,10 +19,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .assets import (CATEGORIES, WRITE_ROLES, asset_row, clean, code_from_scan, depreciation, event, life_years,
+from .assets import (ACCOUNTING_ROLES, CATEGORIES, asset_row, clean, code_from_scan, depreciation, event, life_years,
                      open_item, tidy_name)
 from .db import get_db
-from .deps import audit, client_ip, require, sort_key, worker
+from .deps import asset_reader as worker, audit, client_ip, require, sort_key
 from .models import Asset, AssetMove, Organization, Unit, User
 from .reports import NUM, REPORT_ROLES, _head, _m, _row, _sheet, _xlsx
 
@@ -238,7 +238,7 @@ class MoveIn(BaseModel):
 
 
 @router.post("/moves")
-def create_move(body: MoveIn, request: Request, user: User = Depends(require(*WRITE_ROLES)),
+def create_move(body: MoveIn, request: Request, user: User = Depends(require(*ACCOUNTING_ROLES)),
                 db: Session = Depends(get_db)):
     to_dep, to_loc, to_resp = tidy_name(clean(body.to_department)), clean(body.to_location), clean(body.to_responsible)
     if not (to_dep or to_loc or to_resp):

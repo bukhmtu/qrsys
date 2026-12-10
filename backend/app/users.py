@@ -438,7 +438,7 @@ def users_template(admin: User = Depends(require("admin")), db: Session = Depend
 
 # ------------------------------------------------------------------ Excel import of people (import kind "users")
 
-ROLE_WORDS = [("bosh buxgalter", "chief_accountant"), ("главный бухгалтер", "chief_accountant"), ("гл. бух", "chief_accountant"),
+ROLE_WORDS = [("inventar", "inventory_officer"), ("инвентар", "inventory_officer"), ("bosh buxgalter", "chief_accountant"), ("главный бухгалтер", "chief_accountant"), ("гл. бух", "chief_accountant"),
               ("glavn", "chief_accountant"), ("material", "accountant"), ("buxgalter", "accountant"), ("бухгалтер", "accountant"),
               ("stansiya", "station_head"), ("bekat", "station_head"), ("станци", "station_head"), ("начальник ст", "station_head"),
               ("talab", "station_head"), ("требов", "station_head"), ("qabul", "station_head"), ("получ", "station_head"),

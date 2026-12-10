@@ -27,7 +27,7 @@ class Chains(ApiTest):
     def test_roles_and_chains(self):
         meta = self.get("/meta")
         self.assertEqual(set(meta["roles"]), {"chief_accountant", "accountant", "storekeeper", "station_head",
-                                              "director", "admin"})
+                                              "director", "inventory_officer", "admin"})
         roles = lambda t: [s["role"] for s in meta["chains"][t]]  # noqa: E731
         self.assertEqual(roles("requisition"), ["station_head", "accountant", "chief_accountant", "director",
                                                 "storekeeper", "station_head"])

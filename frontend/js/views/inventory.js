@@ -2,7 +2,7 @@
 import { api, download, session } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
-import { assetMeta, canWriteAssets, printAndRecord } from "../labels.js";
+import { assetMeta, canMoveAssets, canWriteAssets, printAndRecord } from "../labels.js";
 import { openScanner } from "../scanner.js";
 import { CAT_ICON, date, dateTime, debounce, errText, esc, icon, modal, toast } from "../ui.js";
 
@@ -83,7 +83,7 @@ async function renderHome(view, { query }, ctx) {
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
           ${canLink ? `<button class="btn sm" id="links">${icon("pin")}${esc(t("dl_title"))}</button>` : ""}
           ${canMerge ? `<button class="btn sm" id="merge">${icon("building")}${esc(t("inv_merge_deps"))}</button>` : ""}
-          ${write ? `<button class="btn sm" id="move" disabled>${icon("arrowout")}<span></span></button>` : ""}
+          ${canMoveAssets() ? `<button class="btn sm" id="move" disabled>${icon("arrowout")}<span></span></button>` : ""}
           ${write ? `<button class="btn sm primary" id="print" disabled>${icon("printer")}<span></span></button>` : ""}
         </div>
       </div>
@@ -215,23 +215,53 @@ function sessionRow(s) {
   </div>`;
 }
 
+// Two kinds of visit: the first one registers a department's equipment (photo, new QR stuck on each thing);
+// every later one scans the QR codes and compares them with the list, whatever is not scanned is missing.
 function newSessionDialog(meta) {
   const today = new Date().toISOString().slice(0, 10);
+  const counts = meta.dep_counts || {};
+  const last = meta.last_counts || {};
   const m = modal(`
     <h2>${esc(t("inv_new_session"))}</h2>
+    <div class="kind-pick" id="kind" style="margin-top:14px">
+      <label><input type="radio" name="kind" value="initial"><span><b>${icon("camera")}${esc(t("inv_kind_initial"))}</b><small>${esc(t("inv_kind_initial_hint"))}</small></span></label>
+      <label><input type="radio" name="kind" value="check" checked><span><b>${icon("scan")}${esc(t("inv_kind_check"))}</b><small>${esc(t("inv_kind_check_hint"))}</small></span></label>
+    </div>
     <div class="grid" style="gap:14px;margin-top:14px">
-      <div class="field"><label>${esc(t("inv_scope"))}</label><select class="input" id="dep"><option value="">${esc(t("inv_scope_all"))}</option>${meta.departments.map((d) => `<option>${esc(d)}</option>`).join("")}</select></div>
+      <div class="field"><label>${esc(t("inv_dep_or_unit"))}</label>
+        <input class="input" id="dep" list="deplist" autocomplete="off" placeholder="${esc(t("inv_dep_placeholder"))}">
+        <datalist id="deplist">${meta.departments.map((d) => `<option value="${esc(d)}" label="${esc(t("inv_dep_n", { n: counts[d] || 0 }))}${last[d] ? " · " + esc(date(last[d])) : ""}"></option>`).join("")}${(meta.units || []).map((u) => `<option value="${esc(u)}" label="${esc(t("inv_dep_empty"))}"></option>`).join("")}</datalist>
+        <div class="muted" id="dephint" style="margin-top:6px;font-size:13px"></div></div>
       <div class="grid g-2" style="gap:14px">
-        <div class="field"><label>${esc(t("a_category"))}</label><select class="input" id="cat"><option value="">${esc(t("inv_category_all"))}</option>${Object.keys(meta.categories).filter((c) => meta.counts[c]).map((c) => `<option value="${c}">${esc(t("cat_" + c))}</option>`).join("")}</select></div>
+        <div class="field" id="catf"><label>${esc(t("a_category"))}</label><select class="input" id="cat"><option value="">${esc(t("inv_category_all"))}</option>${Object.keys(meta.categories).filter((c) => meta.counts[c]).map((c) => `<option value="${c}">${esc(t("cat_" + c))}</option>`).join("")}</select></div>
         <div class="field"><label>${esc(t("inv_on_date"))}</label><input class="input" type="date" id="dt" value="${today}"></div>
       </div>
       <div class="field"><label>${esc(t("inv_commission"))} <span class="muted">· ${esc(t("inv_commission_hint"))}</span></label><textarea class="input" id="com" rows="3">${esc(session.user.full_name)}</textarea></div>
     </div>
     <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go">${icon("check")}${esc(t("confirm"))}</button></div>`);
-  m.el.querySelector("#go").addEventListener("click", async () => {
+  const el = m.el;
+  const kind = () => el.querySelector('[name="kind"]:checked').value;
+  const sync = () => {
+    const dep = el.querySelector("#dep").value.trim();
+    const n = counts[dep] || 0;
+    el.querySelector("#catf").style.display = kind() === "initial" ? "none" : "";
+    el.querySelector("#dephint").textContent = !dep ? (kind() === "initial" ? t("inv_initial_needs_dep") : t("inv_scope_all"))
+      : n ? t("inv_dep_has", { n, d: last[dep] ? date(last[dep]) : "—" }) : t("inv_dep_none");
+  };
+  el.querySelector("#dep").addEventListener("input", () => {
+    const dep = el.querySelector("#dep").value.trim();
+    if (dep && (dep in counts || (meta.units || []).includes(dep))) {          // picked from the list: suggest the kind
+      el.querySelector(`[name="kind"][value="${counts[dep] ? "check" : "initial"}"]`).checked = true;
+    }
+    sync();
+  });
+  el.querySelectorAll('[name="kind"]').forEach((r) => r.addEventListener("change", sync));
+  sync();
+  el.querySelector("#go").addEventListener("click", async () => {
     try {
-      const s = await api("/inventory/sessions", { method: "POST", body: {
-        department: m.el.querySelector("#dep").value || null, category: m.el.querySelector("#cat").value || null,
+      const initial = kind() === "initial";
+      const s = await api("/inventory/sessions", { method: "POST", body: { kind: kind(),
+        department: el.querySelector("#dep").value.trim() || null, category: initial ? null : el.querySelector("#cat").value || null,
         on_date: m.el.querySelector("#dt").value || null, commission: m.el.querySelector("#com").value } });
       m.close();
       toast(t("inv_session_created", { n: s.number }), "ok");
@@ -367,6 +397,7 @@ async function renderSession(view, { id }, ctx) {
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("inventory"), `№ ${s.number}`]);
   const write = canWriteAssets() && s.status === "open";
+  const initial = s.kind === "initial";
   const roomKey = `qrsys.room.${s.id}`;
   const st = { filter: "", q: "", shown: PAGE, last: null };
   const byId = new Map(s.items.map((it) => [it.id, it]));
@@ -385,7 +416,7 @@ async function renderSession(view, { id }, ctx) {
       <div>
         <div class="muted"><a href="#/inventory?tab=sessions">${esc(t("inv_sessions"))}</a> · № ${esc(s.number)} · ${esc(date(s.on_date))}${s.commission ? ` · ${esc(t("inv_commission"))}: ${esc(s.commission.split("\n").filter(Boolean).join(", "))}` : ""}</div>
         <h1>${esc(s.department || t("inv_scope_all"))}</h1>
-        <div class="sub"><span class="badge ${s.status === "open" ? "st-pending" : "st-completed"}">${esc(t(s.status === "open" ? "inv_open" : "inv_closed"))}</span>${s.category ? esc(t("cat_" + s.category)) : ""}</div>
+        <div class="sub"><span class="badge ${s.status === "open" ? "st-pending" : "st-completed"}">${esc(t(s.status === "open" ? "inv_open" : "inv_closed"))}</span><span class="badge plain">${icon(initial ? "camera" : "scan")}${esc(t(initial ? "inv_kind_initial" : "inv_kind_check"))}</span>${s.category ? esc(t("cat_" + s.category)) : ""}</div>
       </div>
       <div class="actions">
         <button class="btn" id="act">${icon("download")}${esc(t("inv_act"))}</button>
@@ -425,15 +456,20 @@ async function renderSession(view, { id }, ctx) {
     const room = sessionStorage.getItem(roomKey) || "";
     const box = view.querySelector("#progress");
     box.innerHTML = `
-      <div class="prog-head"><span class="muted">${esc(t("inv_checked"))}</span><b>${c.checked} / ${c.total}</b><span class="pct">${pct}%</span></div>
+      ${initial && c.total === c.new
+        ? `<div class="prog-head"><span class="muted">${esc(t("inv_registered_count"))}</span><b>${c.new}</b></div>`
+        : `<div class="prog-head"><span class="muted">${esc(t("inv_checked"))}</span><b>${c.checked} / ${c.total}</b><span class="pct">${pct}%</span></div>`}
       ${progressBar(c)}
       <div class="chips">${RESULTS_ORDER.filter((r) => c[r] || r === "pending").map((r) => `<button class="chip rs-${r} ${st.filter === r ? "on" : ""}" data-f="${r}">${esc(t("res_" + r))} <b>${c[r]}</b></button>`).join("")}</div>
       ${write ? `<div class="scanrow">
         <div class="field"><label>${icon("pin").replace("<svg", '<svg width="12" height="12"')} ${esc(t("inv_current_room"))}</label><input class="input" id="room" value="${esc(room)}" placeholder="205" title="${esc(t("inv_current_room_hint"))}"></div>
         <form class="scanbox" id="wedge">${icon("scan")}<input class="input" name="code" placeholder="${esc(t("inv_scan_input"))}" autocomplete="off" spellcheck="false"></form>
-        <button class="btn primary" id="cam">${icon("camera")}${esc(t("inv_scan"))}</button>
-        <a class="btn" href="#/inventory/new?session=${s.id}">${icon("plus")}${esc(t("inv_new_asset_qr"))}</a>
-      </div>` : ""}
+        ${initial ? `<a class="btn primary" href="#/inventory/new?session=${s.id}">${icon("plus")}${esc(t("inv_new_asset_qr"))}</a>
+        <button class="btn" id="cam">${icon("camera")}${esc(t("inv_scan"))}</button>`
+        : `<button class="btn primary" id="cam">${icon("camera")}${esc(t("inv_scan"))}</button>
+        <a class="btn" href="#/inventory/new?session=${s.id}">${icon("plus")}${esc(t("inv_new_asset_qr"))}</a>`}
+      </div>
+      <div class="check info" style="margin-top:12px"><span class="dot"></span><span>${esc(t(initial ? "inv_initial_steps" : "inv_check_steps"))}</span></div>` : ""}
       <div id="last"></div>`;
     box.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { st.filter = st.filter === b.dataset.f ? "" : b.dataset.f; st.shown = PAGE; paintProgress(); paintRows(); }));
     if (write) {

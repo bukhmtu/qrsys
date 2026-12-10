@@ -328,6 +328,7 @@ class InventorySession(Base):
     number: Mapped[str] = mapped_column(String(40))                   # "12/2026"
     on_date: Mapped[date] = mapped_column(Date)
     department: Mapped[str | None] = mapped_column(String(200))       # None = whole organization
+    kind: Mapped[str | None] = mapped_column(String(20), default="check")  # initial = first visit | check = scan vs list
     category: Mapped[str | None] = mapped_column(String(30))          # None = all categories
     commission: Mapped[str | None] = mapped_column(Text)              # names, one per line
     status: Mapped[str] = mapped_column(String(20), default="open")   # open | closed

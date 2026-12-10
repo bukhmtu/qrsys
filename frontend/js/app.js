@@ -205,7 +205,10 @@ function renderShell(path) {
         ${navItem("/users", "users", t("users"), is("/users"))}
         ${navItem("/units", "train", t("units"), is("/units"))}
         ${importView.canImport(r) ? navItem("/import", "download", t("import_1c"), is("/import")) : ""}
-        ${navItem("/audit", "shield", t("audit"), is("/audit"))}` : `
+        ${navItem("/audit", "shield", t("audit"), is("/audit"))}` : r === "inventory_officer" ? `
+        <div class="nav-label">${esc(t("inventory"))}</div>
+        ${navItem("/inventory", "qr", t("inventory"), is("/inventory") || is("/a/"))}
+        ${navItem("/scan", "scan", t("inv_scan"), is("/scan"))}` : `
         <div class="nav-label">${esc(t("nav_main"))}</div>
         ${navItem("/", "home", t("dashboard"), path === "/", queueCount)}
         <div class="nav-label">${esc(t("nav_docs"))}</div>
@@ -315,7 +318,7 @@ export function setCrumbs(parts) {
 }
 
 export async function refreshQueue() {
-  if (["admin", "superadmin"].includes(session.user?.role)) return;
+  if (["admin", "superadmin", "inventory_officer"].includes(session.user?.role)) return;
   try {
     const q = await api("/documents?mine=true");
     queueCount = q.length;
@@ -381,9 +384,10 @@ async function route({ silent = false } = {}) {
       if (session.user.must_change_password) { renderForcedChange(); return; }
     }
     queueCount = 0;
-    if (!["admin", "superadmin"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
+    if (!["admin", "superadmin", "inventory_officer"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
   }
   if (session.user.role === "admin" && path === "/") { location.hash = "#/system"; return; }   // the admin's home
+  if (session.user.role === "inventory_officer" && !/^\/(inventory|a\/|scan)/.test(path)) { location.hash = "#/inventory?tab=sessions"; return; }
   if (session.user.role === "superadmin" && path !== "/orgs") { location.hash = "#/orgs"; return; }   // nodes only
   const match = ROUTES.map(([re, mod, args]) => [path.match(re), mod, args]).find(([m]) => m);
   if (!match) { location.hash = "#/"; return; }

@@ -16,6 +16,7 @@ import os
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 import segno
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -28,8 +29,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from .config import DATA_DIR
 from .db import get_db
-from .deps import audit, client_ip, require, sort_key, unit_scope, worker
-from .models import Asset, AssetEvent, AssetPhoto, InventoryItem, InventorySession, Organization, User, utcnow
+from .deps import INVENTORY_OFFICER, asset_reader, audit, client_ip, require, sort_key, unit_scope
+from .models import Asset, AssetEvent, AssetPhoto, InventoryItem, InventorySession, Organization, Unit, User, utcnow
 
 from .fastjson import FastRoute
 
@@ -39,7 +40,10 @@ ASSET_PREFIX = re.sub(r"[^A-Z0-9]", "", os.getenv("ASSET_PREFIX", "BX").upper())
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 LABEL_TITLE = os.getenv("LABEL_TITLE", "O'ZBEKISTON TEMIR YO'LLARI").strip()   # top line of the QR label
 LABEL_ORG = os.getenv("LABEL_ORG", "").strip()                                 # default: organization code / name
-WRITE_ROLES = ("chief_accountant", "accountant", "storekeeper")
+# who keeps the accounting of equipment (transfer acts, assets from receipts)
+ACCOUNTING_ROLES = ("chief_accountant", "accountant", "storekeeper")
+# who registers equipment, prints labels and runs stock-takes
+WRITE_ROLES = ACCOUNTING_ROLES + (INVENTORY_OFFICER,)
 
 # category -> default balance account (Uzbek chart of accounts, NAS 21): 0140 furniture & office equipment,
 # 0150 computers & computing equipment, 0190 other fixed assets
@@ -125,7 +129,9 @@ def unit_for_department(db: Session, org_id: int, department: str | None, exclud
     if not department:
         return None
     return db.scalar(select(Asset.unit_id).where(Asset.org_id == org_id, Asset.department == department,
-                                                 Asset.unit_id.is_not(None), Asset.id != (exclude_id or 0)).limit(1))
+                                                 Asset.unit_id.is_not(None), Asset.id != (exclude_id or 0)).limit(1)) \
+        or db.scalar(select(Unit.id).where(Unit.org_id == org_id, or_(Unit.name == department,         # first visit:
+                                                                      Unit.short_name == department)).limit(1))  # a unit's name
 
 
 def asset_row(a: Asset) -> dict:
@@ -176,7 +182,7 @@ def session_counts(items: list[InventoryItem]) -> dict:
 
 
 def session_out(s: InventorySession, items: bool = False) -> dict:
-    out = {"id": s.id, "number": s.number, "on_date": str(s.on_date), "department": s.department,
+    out = {"id": s.id, "number": s.number, "on_date": str(s.on_date), "department": s.department, "kind": s.kind or "check",
            "category": s.category, "commission": s.commission, "status": s.status, "notes": s.notes,
            "created_at": s.created_at.isoformat(), "closed_at": s.closed_at.isoformat() if s.closed_at else None,
            "counts": session_counts(s.items)}
@@ -254,9 +260,16 @@ def qr_svg(code: str, request: Request):
 # ------------------------------------------------------------------ assets
 
 @router.get("/assets/meta")
-def assets_meta(user: User = Depends(worker), db: Session = Depends(get_db)):
+def assets_meta(user: User = Depends(asset_reader), db: Session = Depends(get_db)):
+    dep_counts = dict(db.execute(select(Asset.department, func.count()).where(
+        Asset.org_id == user.org_id, Asset.department.is_not(None), Asset.status != "written_off")
+        .group_by(Asset.department)).all())
     deps = db.scalars(select(Asset.department).where(Asset.org_id == user.org_id, Asset.department.is_not(None))
                       .distinct()).all()
+    last = dict(db.execute(select(InventorySession.department, func.max(InventorySession.on_date)).where(
+        InventorySession.org_id == user.org_id, InventorySession.department.is_not(None))
+        .group_by(InventorySession.department)).all())
+    units = db.scalars(select(Unit.short_name).where(Unit.org_id == user.org_id, Unit.is_active.is_(True))).all()
     counts = dict(db.execute(select(Asset.category, func.count()).where(
         Asset.org_id == user.org_id, Asset.status != "written_off").group_by(Asset.category)).all())
     status = dict(db.execute(select(Asset.status, func.count()).where(Asset.org_id == user.org_id)
@@ -266,14 +279,16 @@ def assets_meta(user: User = Depends(worker), db: Session = Depends(get_db)):
     org = db.get(Organization, user.org_id)
     return {"label_title": LABEL_TITLE, "label_org": LABEL_ORG or org.code_1c or org.short_name,
             "categories": CATEGORIES, "accounts": ACCOUNTS, "statuses": STATUSES, "results": RESULTS,
-            "departments": sorted(deps, key=sort_key), "counts": counts, "by_status": status, "labeled": labeled,
+            "departments": sorted(deps, key=sort_key), "dep_counts": dep_counts,
+            "last_counts": {k: str(v) for k, v in last.items()}, "units": sorted(set(units) - set(deps), key=sort_key),
+            "counts": counts, "by_status": status, "labeled": labeled,
             "prefix": org.asset_prefix or ASSET_PREFIX, "public_url": PUBLIC_URL,
             "can_write": user.role in WRITE_ROLES}
 
 
 @router.get("/assets")
 def list_assets(q: str | None = None, category: str | None = None, department: str | None = None,
-                status: str | None = None, unlabeled: bool = False, user: User = Depends(worker),
+                status: str | None = None, unlabeled: bool = False, user: User = Depends(asset_reader),
                 db: Session = Depends(get_db)):
     stmt = select(*_ROW_COLS).where(Asset.org_id == user.org_id)
     if scope := unit_scope(user):
@@ -400,7 +415,7 @@ def merge_departments(body: RenameIn, request: Request, user: User = Depends(req
 
 
 @router.get("/assets/{code}")
-def get_asset(code: str, user: User = Depends(worker), db: Session = Depends(get_db)):
+def get_asset(code: str, user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     return asset_full(db, load_asset(db, user, code))
 
 
@@ -547,7 +562,7 @@ async def upload_photo(code: str, request: Request, file: UploadFile = File(...)
 
 
 @router.get("/assets/{code}/photo")
-def get_photo(code: str, user: User = Depends(worker), db: Session = Depends(get_db)):
+def get_photo(code: str, user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     a = load_asset(db, user, code)
     row = db.get(AssetPhoto, a.id) if a.has_photo else None
     if not row:
@@ -560,7 +575,7 @@ def get_photo(code: str, user: User = Depends(worker), db: Session = Depends(get
 # ------------------------------------------------------------------ inventory sessions
 
 @router.get("/inventory/sessions")
-def list_sessions(user: User = Depends(worker), db: Session = Depends(get_db)):
+def list_sessions(user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     rows = db.scalars(select(InventorySession).where(InventorySession.org_id == user.org_id).options(
         selectinload(InventorySession.items)).order_by(InventorySession.id.desc())).all()
     return [session_out(s) for s in rows]
@@ -572,6 +587,7 @@ class SessionIn(BaseModel):
     on_date: date | None = None
     commission: str | None = Field(default=None, max_length=2000)
     notes: str | None = Field(default=None, max_length=2000)
+    kind: Literal["initial", "check"] = "check"
 
 
 @router.post("/inventory/sessions")
@@ -579,11 +595,13 @@ def create_session(body: SessionIn, request: Request, user: User = Depends(requi
                    db: Session = Depends(get_db)):
     if body.category and body.category not in CATEGORIES:
         raise HTTPException(400, "bad_category")
+    if body.kind == "initial" and not clean(body.department):       # a first visit is to one place
+        raise HTTPException(400, "initial_needs_department")
     on = body.on_date or date.today()
     n = db.scalar(select(func.count()).where(InventorySession.org_id == user.org_id,
                                              InventorySession.number.like(f"%/{on.year}"))) or 0
     s = InventorySession(org_id=user.org_id, number=f"{n + 1}/{on.year}", on_date=on,
-                         department=clean(body.department), category=body.category,
+                         department=clean(body.department), category=body.category, kind=body.kind,
                          commission=clean(body.commission), notes=clean(body.notes), created_by=user.id)
     db.add(s)
     db.flush()
@@ -593,7 +611,8 @@ def create_session(body: SessionIn, request: Request, user: User = Depends(requi
     if s.category:
         stmt = stmt.where(Asset.category == s.category)
     assets = db.scalars(stmt).all()
-    if not assets:
+    # a first visit starts from an empty list: everything is registered there and then; a check needs a list
+    if not assets and not (body.kind == "initial" and s.department):
         raise HTTPException(400, "no_assets_in_scope")
     for a in assets:
         db.add(InventoryItem(session_id=s.id, asset_id=a.id, expected_department=a.department,
@@ -605,7 +624,7 @@ def create_session(body: SessionIn, request: Request, user: User = Depends(requi
 
 
 @router.get("/inventory/sessions/{sid}")
-def get_session(sid: int, user: User = Depends(worker), db: Session = Depends(get_db)):
+def get_session(sid: int, user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     return session_out(load_session(db, user, sid), items=True)
 
 
@@ -710,12 +729,13 @@ def close_session(sid: int, request: Request, user: User = Depends(require(*WRIT
 
 # ------------------------------------------------------------------ INV-1 act (Excel)
 
+RESULT_INITIAL_RU = "Взято на учёт (первичная инвентаризация)"
 RESULT_RU = {"found": "В наличии", "labeled": "В наличии (новая бирка)", "moved": "В наличии, другое место",
              "new": "Выявлено (излишек)", "missing": "Недостача", "pending": "Не проверено"}
 
 
 @router.get("/inventory/sessions/{sid}/act.xlsx")
-def session_act(sid: int, user: User = Depends(worker), db: Session = Depends(get_db)):
+def session_act(sid: int, user: User = Depends(asset_reader), db: Session = Depends(get_db)):
     s = load_session(db, user, sid)
     org = db.get(Organization, user.org_id)
     wb = Workbook()
@@ -750,7 +770,8 @@ def session_act(sid: int, user: User = Depends(worker), db: Session = Depends(ge
         place = " / ".join(x for x in (it.found_department or a.department, it.found_location or a.location) if x)
         title = a.name if not a.brand_model or a.brand_model == a.name else f"{a.name} ({a.brand_model})"
         vals = [i, title, a.inv_no, a.serial, place, a.account, fact, float(value) * fact if value is not None else None,
-                book, float(value) * book if value is not None else None, RESULT_RU.get(it.result, it.result)]
+                book, float(value) * book if value is not None else None, RESULT_INITIAL_RU if s.kind == "initial" and it.result == "new"
+                else RESULT_RU.get(it.result, it.result)]
         for j, v in enumerate(vals, start=1):
             c = ws.cell(r0 + i, j, v)
             c.border = box

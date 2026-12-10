@@ -5,7 +5,7 @@ import { t } from "../i18n.js";
 import { assetMeta } from "../labels.js";
 import { copyText, dateTime, debounce, errText, esc, icon, modal, toast } from "../ui.js";
 
-const ROLES = ["chief_accountant", "accountant", "storekeeper", "station_head", "director", "admin"];
+const ROLES = ["chief_accountant", "accountant", "storekeeper", "station_head", "director", "inventory_officer", "admin"];
 const KINDS = ["station", "warehouse", "department", "facility"];
 
 const roleBadge = (r) => `<span class="badge plain role-${esc(r)}">${esc(t("role_" + r))}</span>`;

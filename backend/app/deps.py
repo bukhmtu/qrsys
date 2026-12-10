@@ -59,6 +59,12 @@ def require(*roles: str):
 
 worker = require(*WORK_ROLES)
 
+# The inventory officer travels to stations and enterprises: registers their equipment with photo and QR on the
+# first visit, scans it against the list a year later. Sees only equipment and stock-takes, no documents or stock.
+INVENTORY_OFFICER = "inventory_officer"
+ASSET_ROLES = WORK_ROLES + (INVENTORY_OFFICER,)
+asset_reader = require(*ASSET_ROLES)
+
 
 def audit(db: Session, user: User | None, action: str, entity: str, entity_id: int | None, ip: str | None,
           data: dict | None = None) -> None:
