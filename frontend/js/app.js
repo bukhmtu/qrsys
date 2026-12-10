@@ -1,4 +1,4 @@
-import { BOOT_KEY, api, session } from "./api.js";
+import { BOOT_KEY, api, dropCache, session } from "./api.js";
 import { LANGS, getLang, setLang, t } from "./i18n.js";
 import { errText, esc, icon, initials, modal, toast } from "./ui.js";
 import { dropdownOpen } from "./select.js";   // also turns every select.input into the styled dropdown
@@ -443,6 +443,7 @@ async function poll() {
   let v;
   try { v = (await api("/changes")).v; } catch { return; }
   if (seenVersion === null || v === seenVersion) { seenVersion = v; return; }
+  dropCache();                                                 // something changed somewhere: refetch reference lists
   if (NO_LIVE.some((re) => re.test(parseHash().path))) { seenVersion = v; refreshQueue(); return; }
   if (busy()) return;                                          // try again on the next tick
   seenVersion = v;

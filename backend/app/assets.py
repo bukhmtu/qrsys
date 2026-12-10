@@ -31,7 +31,9 @@ from .db import get_db
 from .deps import audit, client_ip, require, sort_key, unit_scope, worker
 from .models import Asset, AssetEvent, AssetPhoto, InventoryItem, InventorySession, Organization, User, utcnow
 
-router = APIRouter(prefix="/api")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api", route_class=FastRoute)
 
 ASSET_PREFIX = re.sub(r"[^A-Z0-9]", "", os.getenv("ASSET_PREFIX", "BX").upper()) or "BX"
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
@@ -134,6 +136,22 @@ def asset_row(a: Asset) -> dict:
             "spec": (a.specs or {}).get("cpu") or (a.specs or {}).get("printer_type"),
             "label_printed": a.label_printed_at is not None,
             "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None}
+
+
+# asset_row from plain columns, for long lists: building full Asset objects cost more than the query itself
+_ROW_COLS = (Asset.id, Asset.inv_no, Asset.category, Asset.name, Asset.brand_model, Asset.serial, Asset.department,
+             Asset.location, Asset.responsible, Asset.account, Asset.year_in, Asset.status, Asset.ext_inv_no,
+             Asset.unit_id, Asset.specs, Asset.label_printed_at, Asset.last_seen_at)
+
+
+def _row_from_cols(r) -> dict:
+    specs = r.specs or {}
+    return {"id": r.id, "inv_no": r.inv_no, "category": r.category, "name": r.name, "brand_model": r.brand_model,
+            "serial": r.serial, "department": r.department, "location": r.location, "responsible": r.responsible,
+            "account": r.account, "year_in": r.year_in, "status": r.status, "ext_inv_no": r.ext_inv_no,
+            "unit_id": r.unit_id, "spec": specs.get("cpu") or specs.get("printer_type"),
+            "label_printed": r.label_printed_at is not None,
+            "last_seen_at": r.last_seen_at.isoformat() if r.last_seen_at else None}
 
 
 def item_out(it: InventoryItem, with_asset: bool = True) -> dict:
@@ -257,7 +275,7 @@ def assets_meta(user: User = Depends(worker), db: Session = Depends(get_db)):
 def list_assets(q: str | None = None, category: str | None = None, department: str | None = None,
                 status: str | None = None, unlabeled: bool = False, user: User = Depends(worker),
                 db: Session = Depends(get_db)):
-    stmt = select(Asset).where(Asset.org_id == user.org_id)
+    stmt = select(*_ROW_COLS).where(Asset.org_id == user.org_id)
     if scope := unit_scope(user):
         stmt = stmt.where(Asset.unit_id == scope)
     if category:
@@ -274,8 +292,7 @@ def list_assets(q: str | None = None, category: str | None = None, department: s
                               Asset.serial.ilike(like), Asset.responsible.ilike(like),
                               Asset.department.ilike(like), Asset.ext_inv_no.ilike(like),
                               Asset.location.ilike(like)))
-    rows = db.scalars(stmt.order_by(Asset.seq).limit(5000)).all()
-    return [asset_row(a) for a in rows]
+    return [_row_from_cols(r) for r in db.execute(stmt.order_by(Asset.seq).limit(5000))]
 
 
 class AssetIn(BaseModel):

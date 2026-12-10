@@ -22,7 +22,9 @@ from .db import get_db
 from .deps import require
 from .models import Counterparty, Document, Nomenclature, Organization, StockMove, Unit, User
 
-router = APIRouter(prefix="/api/reports")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api/reports", route_class=FastRoute)
 REPORT_ROLES = ("chief_accountant", "accountant", "director", "storekeeper")
 reader = require(*REPORT_ROLES)
 ZERO = Decimal(0)

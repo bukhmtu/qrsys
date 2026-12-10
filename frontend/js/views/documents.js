@@ -2,7 +2,7 @@ import { api, session } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { TYPE_ICON, badge, date, debounce, esc, icon, money } from "../ui.js";
-import { newDocDialog } from "./document.js";
+import { newDocDialog, newDocFromExcel } from "./document.js";
 
 const STATUSES = {
   requisition: ["draft", "pending", "approved", "released", "completed", "rejected"],
@@ -31,7 +31,8 @@ export async function render(view, { type, query }, ctx) {
   <div class="page">
     <div class="page-head">
       <div><h1>${esc(t(TITLES[type] || "documents"))}</h1><div class="sub">${type !== "all" ? esc(t(type + "_form")) : ""}</div></div>
-      <div class="actions">${canUpload ? `<a class="btn" href="#/import?kind=receipt">${icon("upload")}${esc(t("rec_upload"))}</a>` : ""}${canNew ? `<button class="btn primary" id="new">${icon("plus")}${esc(t(NEW_LABEL[type]))}</button>` : ""}</div>
+      <div class="actions">${canUpload ? `<a class="btn" href="#/import?kind=receipt">${icon("upload")}${esc(t("rec_upload"))}</a>`
+        : canNew ? `<button class="btn" id="from-xl" title="${esc(t("imp_lines_hint"))}">${icon("upload")}${esc(t("rec_upload"))}</button>` : ""}${canNew ? `<button class="btn primary" id="new">${icon("plus")}${esc(t(NEW_LABEL[type]))}</button>` : ""}</div>
     </div>
     <div class="toolbar">
       ${STATUSES[type]?.length ? `<div class="tabs glass" id="status-tabs">
@@ -72,6 +73,7 @@ export async function render(view, { type, query }, ctx) {
   };
 
   view.querySelector("#new")?.addEventListener("click", () => createDoc(type));
+  view.querySelector("#from-xl")?.addEventListener("click", () => newDocFromExcel(type));
   view.querySelectorAll("#status-tabs button").forEach((b) => b.addEventListener("click", () => {
     state.status = b.dataset.s;
     view.querySelectorAll("#status-tabs button").forEach((x) => x.classList.toggle("on", x === b));

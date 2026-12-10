@@ -18,7 +18,9 @@ from .models import AuditLog, Document, Organization, Unit, User, utcnow
 from .security import hash_password, seal
 from . import users as u_
 
-router = APIRouter(prefix="/api/orgs")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api/orgs", route_class=FastRoute)
 superadmin = require("superadmin")
 PREFIX_RE = re.compile(r"^[a-z][a-z0-9]{1,15}$")
 ASSET_RE = re.compile(r"^[A-Z][A-Z0-9]{0,7}$")

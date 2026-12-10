@@ -1,4 +1,4 @@
-import { api, download, session } from "../api.js";
+import { api, cached, download, session, upload } from "../api.js";
 import { refreshQueue, setCrumbs, setLeaveGuard } from "../app.js";
 import { t } from "../i18n.js";
 import { askSave, badge, date, dateTime, debounce, errText, esc, icon, modal, money, qty, toast } from "../ui.js";
@@ -32,12 +32,12 @@ const fieldLabel = (doc, f) => {
 };
 
 export async function render(view, { id }, ctx) {
-  let doc = await api(`/documents/${id}`);
+  // the reference lists load alongside the document (an invoice does not use them; they stay cached for later)
+  const [d, units, cps] = await Promise.all([api(`/documents/${id}`), cached("/units").catch(() => []),
+    cached("/counterparties").catch(() => [])]);
+  let doc = d;
   if (!ctx.isCurrent()) return;
-  const refs = { units: [], cps: [] };
-  if (doc.doc_type !== "invoice") {
-    [refs.units, refs.cps] = await Promise.all([api("/units"), api("/counterparties")]);
-  }
+  const refs = doc.doc_type !== "invoice" ? { units, cps } : { units: [], cps: [] };
   let draftLines = null;    // working copy of lines while editing a draft
   let dirty = {};
 
@@ -125,10 +125,96 @@ export async function render(view, { id }, ctx) {
       paint();
       view.querySelector("#save")?.removeAttribute("disabled");
     }))));
+    view.querySelectorAll("[data-lines-template]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); linesTemplate(); }));
+    view.querySelectorAll("[data-import-lines]").forEach((b) => b.addEventListener("click", () => {
+      const d = editedDoc();
+      if (isWo(d) && !d.unit?.id) { toast(t("wo_pick_unit"), "err"); return; }
+      pickExcel((file) => linesFromExcel(file, d, (got) => {
+        ensureDraft();
+        mergeLines(draftLines, got);
+        paint();
+        view.querySelector("#save")?.removeAttribute("disabled");
+      }));
+    }));
   }
   const ensureDraft = () => { if (!draftLines) draftLines = doc.lines_detail.map((l) => ({ ...l })); };
+  // the document as being edited: the warehouse / unit picked but not saved yet decide balances and prices
+  const editedDoc = () => {
+    const pick = (f, cur) => (f in dirty ? refs.units.find((x) => x.id === dirty[f]) || null : cur);
+    return { ...doc, warehouse: pick("warehouse_id", doc.warehouse), unit: pick("unit_id", doc.unit) };
+  };
 
   paint();
+}
+
+// ------------------------------------------------------------------ materials from Excel
+
+// The lines of a document can be filled from a spreadsheet: the template (/import/lines/template.xlsx), any table
+// with a header row (number or name, quantity, price), or a 1C print form. The server matches them to the
+// nomenclature; materials it does not know are listed for the user, never created.
+function pickExcel(onFile) {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = ".xls,.xlsx";
+  inp.addEventListener("change", () => { if (inp.files[0]) onFile(inp.files[0]); });
+  inp.click();
+}
+
+const linesTemplate = () => download("/import/lines/template.xlsx", "materiallar_shablon.xlsx").catch((e) => toast(errText(e), "err"));
+
+// balance and average price per material where the lines will come from: the warehouse for an issue or transfer,
+// the unit for a write-off act. null when unknown (no warehouse chosen yet, or the user may not see stock).
+async function stockOf(doc) {
+  if (isWo(doc) && doc.unit?.id) {
+    const per = {};
+    for (const r of (await api(`/units/${doc.unit.id}`)).balance) {
+      const x = (per[r.nomenclature.id] ||= { qty: 0, amount: 0 });
+      x.qty += Number(r.qty); x.amount += Number(r.amount);
+    }
+    for (const x of Object.values(per)) x.avg_price = x.qty ? (x.amount / x.qty).toFixed(2) : "0";
+    return per;
+  }
+  if (isOut(doc) && doc.warehouse?.id) {
+    const rows = (await api(`/stock?warehouse_id=${doc.warehouse.id}`)).rows;
+    return Object.fromEntries(rows.map((r) => [r.nomenclature.id, { qty: Number(r.qty), avg_price: r.avg_price }]));
+  }
+  return null;
+}
+
+function mergeLines(target, incoming) {
+  for (const l of incoming) {
+    const have = target.find((x) => x.nomenclature.id === l.nomenclature.id);
+    if (have) have.qty_requested = String(+(Number(have.qty_requested) + Number(l.qty_requested)).toFixed(3));
+    else target.push(l);
+  }
+}
+
+async function linesFromExcel(file, doc, add) {
+  let res;
+  try { res = await upload("/import/lines", { file, doc_type: doc.doc_type }); }
+  catch (err) { toast(t("imp_e_" + err.code) !== "imp_e_" + err.code ? t("imp_e_" + err.code, err.params) : errText(err), "err"); return; }
+  const stock = await stockOf(doc).catch(() => null);
+  const lines = res.lines.map((l) => {
+    const s = stock?.[l.nomenclature.id];
+    return { nomenclature: l.nomenclature, qty_requested: l.qty, price: l.price ?? s?.avg_price ?? "0",
+      vat_rate: doc.doc_type === "receipt" ? l.vat_rate ?? "12" : "0", qty_actual: null,
+      balance: stock ? s?.qty ?? 0 : undefined };
+  });
+  if (lines.length) { add(lines); toast(t("imp_lines_added", { n: lines.length }), "ok"); }
+  if (res.missing.length) missingDialog(res.missing, !lines.length);
+}
+
+function missingDialog(missing, none) {
+  modal(`
+    <h2>${esc(t(none ? "imp_lines_none" : "imp_lines_missing"))}</h2>
+    <div class="muted">${esc(t("imp_lines_missing_hint"))}</div>
+    <div class="table-wrap" style="margin-top:14px;max-height:50vh"><table class="t">
+      <thead><tr><th class="num">${esc(t("imp_row"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_name"))}</th><th class="num">${esc(t("qty"))}</th></tr></thead>
+      <tbody>${missing.map((m) => `<tr><td class="num">${m.row ?? "—"}</td><td class="code">${esc(m.code || "—")}</td><td>${esc(m.name || "—")}</td><td class="num">${qty(m.qty)}</td></tr>`).join("")}</tbody>
+    </table></div>
+    <div class="foot"><button class="btn" id="tpl" style="margin-right:auto">${icon("download")}${esc(t("imp_lines_template"))}</button>
+      <button class="btn primary" data-close>${esc(t("close"))}</button></div>
+  `, { wide: true, onMount: (el) => el.querySelector("#tpl").addEventListener("click", linesTemplate) });
 }
 
 // ------------------------------------------------------------------ requisition / receipt
@@ -183,11 +269,14 @@ function linesBlock(doc, draftLines) {
   // an empty editable list invites the first line with a big button: a document cannot be saved without lines
   const empty = editLines
     ? `<tr><td colspan="11" class="lines-empty"><div>${esc(t("lines_need"))}</div>
-        <button class="btn primary add-line-big" data-add-line>${icon("plus")}${esc(t("add_line"))}</button></td></tr>`
+        <div class="lines-empty-btns"><button class="btn primary add-line-big" data-add-line>${icon("plus")}${esc(t("add_line"))}</button>
+          <button class="btn add-line-big" data-import-lines>${icon("upload")}${esc(t("rec_upload"))}</button></div>
+        <a href="#" class="lines-tpl" data-lines-template>${esc(t("imp_lines_template"))}</a></td></tr>`
     : `<tr><td colspan="11" class="empty">${esc(t("nothing_here"))}</td></tr>`;
   return `<div class="card glass lines-card">
         <div class="card-head"><h3>${esc(t("materials"))} (${lines.length})</h3>
-          ${editLines ? `<button class="btn primary add-line" data-add-line style="margin-left:auto">${icon("plus")}${esc(t("add_line"))}</button>` : ""}</div>
+          ${editLines ? `<div class="lines-btns"><button class="btn" data-import-lines title="${esc(t("imp_lines_hint"))}">${icon("upload")}${esc(t("rec_upload"))}</button>
+            <button class="btn primary add-line" data-add-line>${icon("plus")}${esc(t("add_line"))}</button></div>` : ""}</div>
         <div class="table-wrap">
           <table class="t lines">
             <thead><tr>
@@ -548,10 +637,10 @@ function pickMaterial(doc, onPick) {
 // drafts. Closing the dialog (Esc, a click outside, Cancel) after filling something asks whether to save it.
 const STATION_TYPES = new Set(["requisition", "writeoff"]);
 
-export async function newDocDialog(type, { unitId = null } = {}) {
+export async function newDocDialog(type, { unitId = null, file = null } = {}) {
   const u = session.user;
   let units, cps;
-  try { [units, cps] = await Promise.all([api("/units"), type === "receipt" ? api("/counterparties") : []]); }
+  try { [units, cps] = await Promise.all([cached("/units"), type === "receipt" ? cached("/counterparties") : []]); }
   catch (e) { toast(errText(e), "err"); return; }
   const refs = { units, cps };
   const byId = (id) => units.find((x) => x.id === +id) || null;
@@ -616,6 +705,8 @@ export async function newDocDialog(type, { unitId = null } = {}) {
     wire();
   };
 
+  const fromExcel = (f) => linesFromExcel(f, pseudo(), (got) => { mergeLines(lines, got); touched = true; paint(); });
+
   function wire() {
     const el = m.el;
     el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => m.tryClose()));
@@ -638,6 +729,11 @@ export async function newDocDialog(type, { unitId = null } = {}) {
       lines.splice(+b.dataset.lineDel, 1);
       paint();
     }));
+    el.querySelectorAll("[data-import-lines]").forEach((b) => b.addEventListener("click", () => {
+      if (type === "writeoff" && !vals.unit_id) { toast(t("wo_pick_unit"), "err"); return; }
+      pickExcel(fromExcel);
+    }));
+    el.querySelectorAll("[data-lines-template]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); linesTemplate(); }));
     el.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => {
       if (type === "writeoff" && !vals.unit_id) { toast(t("wo_pick_unit"), "err"); return; }
       pickMaterial(pseudo(), (nom, q, price, balance) => {
@@ -662,6 +758,14 @@ export async function newDocDialog(type, { unitId = null } = {}) {
   m.tryClose = () => m.el.closest(".modal-back").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   paint();
   m.el.querySelector("select, input")?.focus();
+  if (file) {                                  // opened by "Load from Excel" on a list page: the file is picked
+    if (type === "writeoff" && !vals.unit_id) toast(t("wo_pick_unit"), "err");
+    else fromExcel(file);
+  }
 }
+
+// "Load from Excel" on a list page: pick the file first (the browser allows a file dialog only right after a click),
+// then open the new-document dialog filled with its lines
+export const newDocFromExcel = (type) => pickExcel((file) => newDocDialog(type, { file }));
 
 const NEW_TITLE = { requisition: "new_requisition", receipt: "new_receipt", transfer: "new_transfer", writeoff: "new_writeoff" };

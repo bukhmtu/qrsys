@@ -19,7 +19,9 @@ from .db import get_db
 from .deps import require
 from .models import Asset, AuditLog, Document, Unit, User, utcnow
 
-router = APIRouter(prefix="/api/system")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api/system", route_class=FastRoute)
 STARTED = datetime.now(timezone.utc)
 
 

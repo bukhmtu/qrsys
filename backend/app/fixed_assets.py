@@ -26,7 +26,9 @@ from .deps import audit, client_ip, require, sort_key, worker
 from .models import Asset, AssetMove, Organization, Unit, User
 from .reports import NUM, REPORT_ROLES, _head, _m, _row, _sheet, _xlsx
 
-router = APIRouter(prefix="/api/fixed")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api/fixed", route_class=FastRoute)
 ZERO = Decimal(0)
 LINK_ROLES = ("chief_accountant", "accountant")            # who may link departments to units
 LINK_KINDS = ("station", "department", "facility", "warehouse")

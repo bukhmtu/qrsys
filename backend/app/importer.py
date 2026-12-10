@@ -562,3 +562,87 @@ def run_import(db: Session, user: User, kind: str, filename: str, data: bytes, c
     res.setdefault("problems", ctx.problems)
     res["new_nomenclature"] = sorted(set(ctx.created_noms))
     return res
+
+
+# ------------------------------------------------------------------ material lines for a document form
+
+# Header words of a plain table of materials (Uzbek, Russian, English); a cell counts for the first column it fits.
+# Code before name: "Номенклатурный номер" names the code column, "Номенклатура" alone the name column.
+_LINE_COLS = (
+    ("code", lambda c: any(k in c for k in ("код", "kod", "code", "шифр"))
+     or (("номенкл" in c or "nomenkl" in c) and any(k in c for k in ("номер", "№", "raqam", "number")))),
+    ("name", lambda c: any(k in c for k in ("наимен", "nomi", "name", "материал", "material", "номенкл", "nomenkl"))),
+    ("unit", lambda c: any(k in c for k in ("ед.", "ед ", "изм", "o'lch", "о'лч", "birlik", "unit"))),
+    ("qty", lambda c: any(k in c for k in ("кол", "miqdor", "soni", "qty", "quantity", "затреб", "talab", "по документу"))),
+    ("price", lambda c: any(k in c for k in ("цена", "narx", "price"))),
+    ("vat", lambda c: any(k in c for k in ("ндс", "qqs", "vat")) and any(k in c for k in ("%", "ставк", "stavka", "rate"))),
+)
+_TOTAL_WORDS = ("итого", "всего", "jami", "total")
+
+
+def _head_text(cell: str) -> str:
+    return norm(cell).replace("‘", "'").replace("’", "'").replace("ʻ", "'").replace("`", "'")
+
+
+def _table_lines(rows: list[list[str]]) -> list[dict] | None:
+    """A plain table with a header row (e.g. the template from /import/lines/template.xlsx)."""
+    for i, row in enumerate(rows[:40]):
+        cols: dict[str, int] = {}
+        for j, cell in enumerate(row):
+            c = _head_text(cell)
+            if not c or len(c) > 60:
+                continue
+            key = next((k for k, fits in _LINE_COLS if k not in cols and fits(c)), None)
+            if key:
+                cols[key] = j
+        if "qty" not in cols or not ("code" in cols or "name" in cols):
+            continue
+        out = []
+        for r_no, r in enumerate(rows[i + 1:], start=i + 2):
+            get = lambda k: (r[cols[k]].strip() if k in cols and cols[k] < len(r) else "")
+            code, name, q = get("code").replace(" ", ""), get("name"), num(get("qty"))
+            if any(w in norm(" ".join(r[:3])) for w in _TOTAL_WORDS):
+                continue
+            if not (code or name) or q is None or q <= 0:
+                continue
+            vat = num(get("vat").replace("%", ""))
+            out.append({"row": r_no, "code": code, "name": name, "unit": get("unit"), "qty": q,
+                        "price": num(get("price")), "vat_rate": vat if vat is not None and vat <= 100 else None})
+        return out
+    return None
+
+
+def parse_lines(db: Session, user: User, filename: str, data: bytes, doc_type: str) -> dict:
+    """Material lines from a spreadsheet, for filling a document form: a plain table with a header row, or a 1C
+    print form (Требование-накладная, Приходный ордер). Each line is matched to the nomenclature by its number,
+    else by its name; lines that match nothing are listed, not created. Nothing is written."""
+    rows = read_rows(filename, data)
+    lines, source = _table_lines(rows), "table"
+    if not lines:
+        ctx = Ctx(db, user)
+        first = "receipt" if doc_type == "receipt" else "requisition"
+        for kind in (first, "requisition" if first == "receipt" else "receipt"):
+            found = _lines_from_form(ctx, rows, kind)
+            if found:
+                lines, source = [{"row": None, "code": ln["code"].replace(" ", ""), "name": ln["name"],
+                                  "unit": ln["unit"], "qty": Decimal(ln["qty_requested"]),
+                                  "price": Decimal(ln["price"]),
+                                  "vat_rate": Decimal(ln["vat_rate"]) if kind == "receipt" else None}
+                                 for ln in found], "1c"
+                break
+    if not lines:
+        raise ImportError_("no_rows")
+    noms = db.scalars(select(Nomenclature).where(Nomenclature.org_id == user.org_id,
+                                                 Nomenclature.is_active.is_not(False))).all()
+    by_code = {n.code.replace(" ", "").upper(): n for n in noms}
+    by_name: dict[str, Nomenclature] = {}
+    for n in noms:
+        by_name.setdefault(norm(n.name), n)
+    found, missing = [], []
+    for ln in lines:
+        n = (by_code.get(ln["code"].upper()) if ln["code"] else None) or by_name.get(norm(ln["name"]))
+        if n:
+            found.append({**ln, "nomenclature": n})
+        else:
+            missing.append({"row": ln["row"], "code": ln["code"], "name": ln["name"], "qty": str(ln["qty"])})
+    return {"source": source, "lines": found, "missing": missing}

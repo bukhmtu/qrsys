@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import mimetypes
 import os
 import time
@@ -14,13 +15,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from . import assets, eimzo, security, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
 from .db import DB_STATS, Base, SessionLocal, engine, get_db
+from .fastjson import FastRoute
 from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclature, Organization, StockMove, Unit,
                      User)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
@@ -28,6 +30,7 @@ from .security import create_token, read_token, verify_password
 from .seed import seed
 
 app = FastAPI(title=APP_NAME, version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.router.route_class = FastRoute      # endpoints encode their own JSON, see fastjson.py
 if CORS_ORIGINS:
     app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
@@ -123,6 +126,12 @@ def cp_out(c: Counterparty | None) -> dict | None:
 def user_out(u: User) -> dict:
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "position": u.position, "role": u.role,
             "unit": unit_out(u.unit), "locale": u.locale, "must_change_password": bool(u.must_change_password)}
+
+
+# what doc_summary reads, loaded with the list in a fixed number of queries; left lazy, the warehouse, unit and
+# counterparty cost one query per distinct station, which grows with the data
+SUMMARY_LOAD = (selectinload(Document.lines), selectinload(Document.steps), joinedload(Document.warehouse),
+                joinedload(Document.unit), joinedload(Document.counterparty))
 
 
 def doc_summary(d: Document) -> dict:
@@ -297,7 +306,7 @@ def meta():
 @app.get("/api/dashboard")
 def dashboard(user: User = Depends(worker), db: Session = Depends(get_db)):
     docs = [d for d in db.scalars(scoped(select(Document), user).where(Document.org_id == user.org_id).options(
-        selectinload(Document.lines), selectinload(Document.steps)).order_by(Document.doc_date.desc(),
+        *SUMMARY_LOAD).order_by(Document.doc_date.desc(),
                                                                              Document.id.desc())).all()
             if wf.visible(d, user)]
     mine = [d for d in docs if my_turn(d, wf.current_step(d), user)]
@@ -349,7 +358,7 @@ def get_unit(unit_id: int, user: User = Depends(current_user), db: Session = Dep
     rows = ledger.balance_rows(db, u) if can_see_balance(u, user) else []
     docs = [d for d in db.scalars(scoped(select(Document), user).where(
         or_(Document.unit_id == u.id, Document.warehouse_id == u.id)).options(
-        selectinload(Document.lines), selectinload(Document.steps)).order_by(Document.doc_date.desc())).all()
+        *SUMMARY_LOAD).order_by(Document.doc_date.desc())).all()
         if wf.visible(d, user)]
     return {**unit_out(u), "balance": [balance_out(r) for r in rows],
             "balance_total": money(sum((r["amount"] for r in rows), Decimal(0))),
@@ -563,7 +572,7 @@ def stock_moves(nomenclature_id: int, warehouse_id: int | None = None, user: Use
 def list_documents(doc_type: str | None = None, status: str | None = None, q: str | None = None,
                    mine: bool = False, user: User = Depends(worker), db: Session = Depends(get_db)):
     stmt = scoped(select(Document), user).where(Document.org_id == user.org_id).options(
-        selectinload(Document.lines), selectinload(Document.steps))
+        *SUMMARY_LOAD)
     if doc_type:
         stmt = stmt.where(Document.doc_type == doc_type)
     if status:
@@ -856,6 +865,53 @@ MAX_UPLOAD = 10 * 1024 * 1024
 @app.exception_handler(importer.ImportError_)
 def _imp_error(_: Request, exc: importer.ImportError_):
     return JSONResponse(status_code=400, content={"error": exc.code, "params": exc.params})
+
+
+LINES_HEAD = ["Nomenklatura raqami / Номенкл. №", "Nomi / Наименование", "O'lchov birligi / Ед. изм.",
+              "Miqdor / Количество", "Narx / Цена", "QQS % / НДС %"]
+
+
+@app.get("/api/import/lines/template.xlsx")
+def lines_template(user: User = Depends(worker)):
+    """An empty table of materials for filling a document from Excel (the number or the name is enough)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Materiallar"
+    ws.append(LINES_HEAD)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.fill = PatternFill("solid", fgColor="E3F2EE")
+    ws.append(["ЦБ-00012345", "Болт М12х80", "шт", 10, 1500, 12])
+    for col, w in zip("ABCDEF", (26, 44, 18, 16, 14, 14)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="materiallar_shablon.xlsx"'})
+
+
+@app.post("/api/import/lines")
+async def import_lines(file: UploadFile = File(...), doc_type: str = Form(...), user: User = Depends(worker),
+                       db: Session = Depends(get_db)):
+    """Material lines read from a spreadsheet, for the document form being filled: nothing is saved here."""
+    if doc_type not in ("requisition", "receipt", "transfer", "writeoff"):
+        raise HTTPException(400, "bad_doc_type")
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "file_too_large")
+    try:
+        res = importer.parse_lines(db, user, file.filename or "", data, doc_type)
+    except importer.ImportError_:
+        raise
+    except Exception as exc:                      # unreadable / corrupt spreadsheet
+        raise HTTPException(400, "unreadable_file") from exc
+    return {"source": res["source"], "missing": res["missing"],
+            "lines": [{"row": ln["row"], "nomenclature": nom_out(ln["nomenclature"]), "qty": str(ln["qty"]),
+                       "price": None if ln["price"] is None else str(ln["price"]),
+                       "vat_rate": None if ln["vat_rate"] is None else str(ln["vat_rate"])} for ln in res["lines"]]}
 
 
 @app.post("/api/import/{kind}")

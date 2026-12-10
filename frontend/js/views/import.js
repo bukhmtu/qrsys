@@ -1,4 +1,4 @@
-import { api, session, upload } from "../api.js";
+import { api, cached, session, upload } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { date, errText, esc, icon, money, qty, toast } from "../ui.js";
@@ -19,7 +19,7 @@ export async function render(view, _p, ctx) {
   const kinds = Object.keys(IMPORT_ROLES).filter((k) => IMPORT_ROLES[k].includes(session.user.role));
   const asked = _p.query?.kind;
   const state = { kind: kinds.includes(asked) ? asked : kinds[0], file: null, result: null };
-  const whs = (await api("/units?kind=warehouse"));
+  const whs = await cached("/units?kind=warehouse");
   if (!ctx.isCurrent()) return;
 
   const paint = () => {

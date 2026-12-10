@@ -1,6 +1,6 @@
 // Reports: turnover statement (aylanma vedomost), MOL report, issues per station, fixed-asset depreciation —
 // each with Excel export.
-import { api, download, session } from "../api.js";
+import { api, cached, download, session } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { date, errText, esc, icon, money, qty, toast } from "../ui.js";
@@ -11,9 +11,8 @@ const DOC_TITLE = { receipt: "receipt", requisition: "requisition", transfer: "t
 export const canSeeReports = (role) => ["chief_accountant", "accountant", "director", "storekeeper"].includes(role);
 
 export async function render(view, { query }, ctx) {
-  const stock = await api("/stock");
+  const whs = await cached("/units?kind=warehouse");
   if (!ctx.isCurrent()) return;
-  const whs = stock.warehouses;
   const today = new Date();
   const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const st = {

@@ -30,7 +30,9 @@ from .models import Organization, Unit, User, utcnow
 from .config import PASSWORD_PATTERN
 from .security import hash_password, seal, unseal
 
-router = APIRouter(prefix="/api")
+from .fastjson import FastRoute
+
+router = APIRouter(prefix="/api", route_class=FastRoute)
 
 LOGIN_MAX_ATTEMPTS = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
 LOGIN_LOCK_MINUTES = int(os.getenv("LOGIN_LOCK_MINUTES", "15"))
