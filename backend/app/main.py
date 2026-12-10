@@ -24,7 +24,7 @@ from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
 from .db import DB_STATS, Base, SessionLocal, engine, get_db
 from .fastjson import FastRoute
 from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclature, Organization, StockMove, Unit,
-                     User)
+                     User, Asset)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
 from .security import create_token, read_token, verify_password
 from .seed import seed
@@ -812,6 +812,92 @@ def invoice_to_receipt(doc_id: int, request: Request, user: User = Depends(requi
     audit(db, user, "create_from_invoice", "document", doc.id, client_ip(request), {"invoice": inv.id})
     db.commit()
     return doc_full(db, load_doc(db, doc.id, user), user)
+
+
+# ------------------------------------------------------------------ QR labels for what a receipt brought
+
+# Things counted in pieces get an inventory number and a QR each when the warehouse has accepted the receipt;
+# metres, packs or pairs do not. Each piece remembers its line ("doc:<id>:<line>#<n>"), so pressing the button again
+# makes only what is still missing.
+COUNTABLE_UNITS = {"шт", "шт.", "штук", "штука", "компл", "компл.", "комплект", "к-т", "туплам", "тўплам", "to'plam",
+                   "to‘plam", "dona", "ед", "ед."}
+MAX_PIECES = 2000
+
+
+def _accepted_receipt(db: Session, doc_id: int, user: User) -> Document:
+    d = load_doc(db, doc_id, user)
+    if d.doc_type != "receipt":
+        raise HTTPException(400, "not_a_receipt")
+    if d.status != "completed":
+        raise HTTPException(409, "receipt_not_accepted")
+    return d
+
+
+def _receipt_plan(db: Session, d: Document) -> tuple[list[dict], list[Asset]]:
+    made = db.scalars(select(Asset).where(Asset.org_id == d.org_id, Asset.source_ref.like(f"doc:{d.id}:%"))
+                      .order_by(Asset.seq)).all()
+    have: dict[int, int] = {}
+    for a in made:
+        lid = int(a.source_ref.split(":")[2].split("#")[0])
+        have[lid] = have.get(lid, 0) + 1
+    plan = []
+    for ln in sorted(d.lines, key=lambda x: x.line_no):
+        q = ln.qty_actual if ln.qty_actual is not None else ln.qty_requested
+        unit = (ln.nomenclature.unit_name or "").strip().lower()
+        reason = None if unit in COUNTABLE_UNITS else "not_countable"
+        if not reason and (q <= 0 or q != q.to_integral_value()):
+            reason = "not_whole"
+        plan.append({"line_id": ln.id, "line_no": ln.line_no, "name": ln.nomenclature.name, "code": ln.nomenclature.code,
+                     "unit_name": ln.nomenclature.unit_name, "qty": str(q), "price": money(ln.price),
+                     "pieces": 0 if reason else int(q), "existing": have.get(ln.id, 0), "reason": reason})
+    return plan, made
+
+
+@app.get("/api/documents/{doc_id}/assets")
+def receipt_assets(doc_id: int, user: User = Depends(require(*assets.WRITE_ROLES)), db: Session = Depends(get_db)):
+    plan, made = _receipt_plan(db, _accepted_receipt(db, doc_id, user))
+    return {"lines": plan, "assets": [assets.asset_row(a) for a in made]}
+
+
+class ReceiptAssetsIn(BaseModel):
+    lines: list[int] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/documents/{doc_id}/assets")
+def make_receipt_assets(doc_id: int, body: ReceiptAssetsIn, request: Request,
+                        user: User = Depends(require(*assets.WRITE_ROLES)), db: Session = Depends(get_db)):
+    d = _accepted_receipt(db, doc_id, user)
+    plan, _ = _receipt_plan(db, d)
+    want = [p for p in plan if p["line_id"] in set(body.lines) and p["pieces"] > p["existing"]]
+    if sum(p["pieces"] - p["existing"] for p in want) > MAX_PIECES:
+        raise HTTPException(400, "too_many_pieces")
+    lines = {ln.id: ln for ln in d.lines}
+    wh = d.warehouse
+    seq = assets.next_seq(db, user.org_id)
+    prefix = assets.org_prefix(db, user.org_id)
+    account = assets.CATEGORIES["other"]
+    note = f"Kirim orderi № {d.number} ({d.doc_date:%d.%m.%Y})"[:120]
+    created = []
+    for p in want:
+        ln = lines[p["line_id"]]
+        for k in range(p["existing"] + 1, p["pieces"] + 1):
+            a = Asset(org_id=user.org_id, seq=seq, inv_no=assets.make_inv_no(account, seq, prefix), category="other",
+                      account=account, name=ln.nomenclature.name, department=wh.name if wh else None,
+                      unit_id=d.warehouse_id, responsible=wh.responsible if wh else None, year_in=d.doc_date.year,
+                      receipt_doc=note, initial_value=ln.price, status="working", source_ref=f"doc:{d.id}:{ln.id}#{k}",
+                      created_by=user.id)
+            db.add(a)
+            db.flush()
+            assets.event(db, user, a, "created", {"inv_no": a.inv_no, "receipt": d.number})
+            created.append(a)
+            seq += 1
+    if created:
+        audit(db, user, "create_assets", "document", d.id, client_ip(request),
+              {"count": len(created), "from": created[0].inv_no, "to": created[-1].inv_no})
+    db.commit()
+    plan, made = _receipt_plan(db, d)
+    return {"created": [assets.asset_row(a) for a in created], "lines": plan,
+            "assets": [assets.asset_row(a) for a in made]}
 
 
 @app.get("/api/documents/{doc_id}/export.xlsx")

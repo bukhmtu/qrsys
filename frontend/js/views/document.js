@@ -3,6 +3,7 @@ import { refreshQueue, setCrumbs, setLeaveGuard } from "../app.js";
 import { t } from "../i18n.js";
 import { askSave, badge, date, dateTime, debounce, errText, esc, icon, modal, money, qty, toast } from "../ui.js";
 import * as eimzo from "../eimzo.js";
+import { canWriteAssets, printAndRecord } from "../labels.js";
 
 const FIELDS = {
   requisition: ["warehouse_id", "unit_id", "operation_type", "cost_code", "analytic_account", "via_person", "notes"],
@@ -84,6 +85,7 @@ export async function render(view, { id }, ctx) {
       EXPORT[doc.doc_type][1](doc.number)).catch((e) => toast(errText(e), "err")));
     $("#print")?.addEventListener("click", () => showForm(`${t(doc.doc_type)} № ${doc.number}`, `/documents/${doc.id}/form.html`,
       EXPORT[doc.doc_type] ? [`/documents/${doc.id}/export.xlsx`, EXPORT[doc.doc_type][1](doc.number)] : null));
+    $("#qr-labels")?.addEventListener("click", () => receiptLabels(doc));
     $("#save")?.addEventListener("click", save);
     $("#sign")?.addEventListener("click", async () => { if (await save()) signDialog(doc, reload); });
     $("#reject")?.addEventListener("click", () => rejectDialog(doc, reload));
@@ -144,6 +146,64 @@ export async function render(view, { id }, ctx) {
     return { ...doc, warehouse: pick("warehouse_id", doc.warehouse), unit: pick("unit_id", doc.unit) };
   };
 
+  paint();
+}
+
+// ------------------------------------------------------------------ QR labels for what a receipt brought
+
+// Once the warehouse has accepted a receipt, every piece (шт, компл …) can get its own inventory number and QR:
+// the dialog shows what each line gives, makes the missing pieces and prints one label for each.
+async function receiptLabels(doc) {
+  let data;
+  try { data = await api(`/documents/${doc.id}/assets`); } catch (err) { toast(errText(err), "err"); return; }
+  const pick = new Set(data.lines.filter((p) => p.pieces > p.existing).map((p) => p.line_id));
+  const m = modal("", { wide: true });
+  const unlabeled = () => data.assets.filter((a) => !a.label_printed);
+  const toMake = () => data.lines.filter((p) => pick.has(p.line_id)).reduce((s, p) => s + p.pieces - p.existing, 0);
+  const state = (p) => p.reason ? `<span class="muted">${esc(t("rq_" + p.reason))}</span>`
+    : p.existing >= p.pieces ? `<span class="badge st-completed">${esc(t("rq_done", { n: p.existing }))}</span>`
+    : `<b>${esc(t("rq_new", { n: p.pieces - p.existing }))}</b>${p.existing ? ` <span class="muted">· ${esc(t("rq_done", { n: p.existing }))}</span>` : ""}`;
+  const paint = () => {
+    const n = toMake(), left = unlabeled().length;
+    m.el.innerHTML = `
+      <h2>${esc(t("rq_title"))}</h2>
+      <div class="muted">${esc(t("receipt"))} № ${esc(doc.number)} · ${esc(t("rq_hint"))}</div>
+      <div class="table-wrap" style="margin-top:14px;max-height:52vh"><table class="t">
+        <thead><tr><th></th><th>${esc(t("c_name"))}</th><th class="num">${esc(t("qty"))}</th><th>${esc(t("c_unit"))}</th><th>QR</th></tr></thead>
+        <tbody>${data.lines.map((p) => `<tr>
+          <td style="width:36px">${p.pieces > p.existing ? `<input type="checkbox" data-line="${p.line_id}" ${pick.has(p.line_id) ? "checked" : ""}>` : ""}</td>
+          <td>${esc(p.name)}<div class="muted code">${esc(p.code)}</div></td>
+          <td class="num">${qty(p.qty)}</td><td>${esc(p.unit_name)}</td><td>${state(p)}</td></tr>`).join("")}</tbody>
+      </table></div>
+      ${n > 100 ? `<div class="check warn" style="margin-top:12px"><span class="dot"></span><span>${esc(t("rq_many", { n }))}</span></div>` : ""}
+      <div class="foot">
+        ${data.assets.length ? `<a class="btn" href="#/inventory" style="margin-right:auto" data-close>${icon("qr")}${esc(t("rq_all", { n: data.assets.length }))}</a>` : `<span style="margin-right:auto"></span>`}
+        <button class="btn" data-close>${esc(t("close"))}</button>
+        ${n ? `<button class="btn primary" id="rq-make">${icon("printer")}${esc(t("rq_make", { n }))}</button>`
+          : left ? `<button class="btn primary" id="rq-print">${icon("printer")}${esc(t("rq_print_left", { n: left }))}</button>` : ""}
+      </div>`;
+    m.el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", m.close));
+    m.el.querySelectorAll("[data-line]").forEach((c) => c.addEventListener("change", () => {
+      if (c.checked) pick.add(+c.dataset.line); else pick.delete(+c.dataset.line);
+      paint();
+    }));
+    m.el.querySelector("#rq-make")?.addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api(`/documents/${doc.id}/assets`, { method: "POST", body: { lines: [...pick] } });
+        data = r;
+        pick.clear();
+        toast(t("rq_made", { n: r.created.length }), "ok");
+        if (r.created.length) await printAndRecord(r.created);      // one label per piece, each its own QR
+        data = await api(`/documents/${doc.id}/assets`);
+        paint();
+      } catch (err) { toast(errText(err), "err"); paint(); }
+    });
+    m.el.querySelector("#rq-print")?.addEventListener("click", async () => {
+      try { await printAndRecord(unlabeled()); data = await api(`/documents/${doc.id}/assets`); paint(); }
+      catch (err) { toast(errText(err), "err"); }
+    });
+  };
   paint();
 }
 
@@ -322,6 +382,7 @@ function docHtml(doc, refs, draftLines) {
   const actions = `
     ${EXPORT[doc.doc_type] ? `<button class="btn" id="export">${icon("download")}${esc(t(EXPORT[doc.doc_type][0]))}</button>` : ""}
     ${hasForm(doc) ? `<button class="btn" id="print">${icon("printer")}${esc(t("print_form"))}</button>` : ""}
+    ${doc.doc_type === "receipt" && doc.status === "completed" && canWriteAssets() ? `<button class="btn primary" id="qr-labels">${icon("qr")}${esc(t("rq_button"))}</button>` : ""}
     ${anyEdit ? `<button class="btn" id="save" disabled>${icon("check")}${esc(t("save"))}</button>` : ""}
     ${doc.status === "draft" && p.edit_lines && !doc.steps.some((s) => s.status === "signed") ? `<button class="btn danger" id="delete">${icon("trash")}${esc(t("delete"))}</button>` : ""}
     ${p.reopen ? `<button class="btn" id="reopen">${icon("undo")}${esc(t("reopen"))}</button>` : ""}
