@@ -205,6 +205,11 @@ def asset_full(db: Session, a: Asset) -> dict:
         InventoryItem.asset_id == a.id, InventoryItem.scanned_at.is_not(None)).order_by(
         InventoryItem.scanned_at.desc()))
     it = open_item(db, a)
+    # every stock-take that saw this thing, newest first: the dates stay with it year after year
+    seen = db.execute(select(InventorySession.number, InventorySession.on_date, InventorySession.kind,
+                             InventoryItem.scanned_at, InventoryItem.result).join(InventoryItem.session).where(
+        InventoryItem.asset_id == a.id, InventoryItem.scanned_at.is_not(None))
+        .order_by(InventoryItem.scanned_at.desc()).limit(30)).all()
     dep = depreciation(a, date.today())
     return {**asset_row(a), "receipt_doc": a.receipt_doc, "initial_value": _dec(a.initial_value),
             "residual_value": _dec(a.residual_value), "specs": a.specs or {}, "notes": a.notes,
@@ -215,6 +220,8 @@ def asset_full(db: Session, a: Asset) -> dict:
             "label_printed_at": a.label_printed_at.isoformat() if a.label_printed_at else None,
             "last_inventory": None if not last else {"number": last.session.number,
                                                      "at": last.scanned_at.isoformat(), "result": last.result},
+            "inventories": [{"number": r.number, "on_date": str(r.on_date), "kind": r.kind or "check",
+                             "at": r.scanned_at.isoformat(), "result": r.result} for r in seen],
             "open_item": None if not it else {**item_out(it, with_asset=False), "session_number": it.session.number,
                                               "session_department": it.session.department},
             "events": [{"kind": e.kind, "at": e.at.isoformat(), "user": e.user.full_name if e.user else None,
@@ -588,6 +595,7 @@ class SessionIn(BaseModel):
     commission: str | None = Field(default=None, max_length=2000)
     notes: str | None = Field(default=None, max_length=2000)
     kind: Literal["initial", "check"] = "check"
+    reuse_open: bool = False        # a re-check of a place that already has an open one continues that one
 
 
 @router.post("/inventory/sessions")
@@ -597,6 +605,15 @@ def create_session(body: SessionIn, request: Request, user: User = Depends(requi
         raise HTTPException(400, "bad_category")
     if body.kind == "initial" and not clean(body.department):       # a first visit is to one place
         raise HTTPException(400, "initial_needs_department")
+    if body.reuse_open and clean(body.department):
+        sid = db.scalar(select(InventorySession.id).where(
+            InventorySession.org_id == user.org_id, InventorySession.status == "open",
+            InventorySession.department == clean(body.department), InventorySession.category.is_(None),
+            or_(InventorySession.kind == body.kind, InventorySession.kind.is_(None)) if body.kind == "check"
+            else InventorySession.kind == body.kind)
+            .order_by(InventorySession.id.desc()).limit(1))
+        if sid:
+            return {**session_out(load_session(db, user, sid), items=True), "reused": True}
     on = body.on_date or date.today()
     n = db.scalar(select(func.count()).where(InventorySession.org_id == user.org_id,
                                              InventorySession.number.like(f"%/{on.year}"))) or 0

@@ -77,6 +77,7 @@ async function renderCard(view, { inv, query }, ctx) {
             ${a.depreciation ? kv(t("dep_title"), `${t("dep_life_n", { n: a.depreciation.life_years, r: a.depreciation.rate })} · ${t("dep_accumulated")}: ${money(a.depreciation.accumulated)} · ${t("dep_net")}: ${money(a.depreciation.net)}${a.depreciation.fully ? " · " + t("dep_fully") : ""}`) : ""}
             ${kv(t("a_serial"), a.serial)}${kv(t("a_ext_inv_no"), a.ext_inv_no)}
             ${kv(t("a_last_inventory"), a.last_inventory ? `№ ${a.last_inventory.number} · ${dateTime(a.last_inventory.at)} · ${t("res_" + a.last_inventory.result)}` : "")}
+            ${(a.inventories || []).length > 1 ? `<dt>${esc(t("rc_dates"))}</dt><dd>${a.inventories.map((x) => `${esc(dateTime(x.at))} <span class="muted">№ ${esc(x.number)} · ${esc(t("res_" + x.result))}</span>`).join("<br>")}</dd>` : ""}
             ${SPEC_ORDER.filter((k) => a.specs[k]).map((k) => kv(t("spec_" + k), a.specs[k])).join("")}
             ${a.notes ? kv(t("a_notes"), a.notes) : ""}
           </dl>
@@ -231,7 +232,7 @@ function wireStatusSeg(el, onChange) {
 }
 
 /** Downscale a camera photo before upload (phones produce 4–12 MB images). */
-async function shrink(file, max = 1600) {
+export async function shrink(file, max = 1600) {
   if (!file.type.startsWith("image/") || file.size < 600 * 1024) return file;
   try {
     const bmp = await createImageBitmap(file);

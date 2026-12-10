@@ -192,6 +192,7 @@ function renderShell(path) {
   const office = ["chief_accountant", "accountant", "director"].includes(r);
   const seesStock = office || r === "storekeeper";
   const station = r === "station_head";
+  const tab = new URLSearchParams(location.hash.split("?")[1] || "").get("tab");
   app.innerHTML = `
   <div class="shell">
     <aside class="sidebar glass" id="sidebar">
@@ -207,7 +208,9 @@ function renderShell(path) {
         ${importView.canImport(r) ? navItem("/import", "download", t("import_1c"), is("/import")) : ""}
         ${navItem("/audit", "shield", t("audit"), is("/audit"))}` : r === "inventory_officer" ? `
         <div class="nav-label">${esc(t("inventory"))}</div>
-        ${navItem("/inventory", "qr", t("inventory"), is("/inventory") || is("/a/"))}
+        ${navItem("/inventory", "list", t("inv_registry"), (path === "/inventory" && !["sessions", "moves"].includes(tab)) || is("/a/") || path === "/inventory/new")}
+        ${navItem("/inventory?tab=sessions", "qr", t("inv_sessions"), (path === "/inventory" && tab === "sessions") || is("/inventory/s/"))}
+        ${navItem("/inventory?tab=moves", "arrowout", t("mv_tab"), path === "/inventory" && tab === "moves")}
         ${navItem("/scan", "scan", t("inv_scan"), is("/scan"))}` : `
         <div class="nav-label">${esc(t("nav_main"))}</div>
         ${navItem("/", "home", t("dashboard"), path === "/", queueCount)}
@@ -387,7 +390,7 @@ async function route({ silent = false } = {}) {
     if (!["admin", "superadmin", "inventory_officer"].includes(session.user.role)) setTimeout(refreshQueue, 0);   // fills the badge
   }
   if (session.user.role === "admin" && path === "/") { location.hash = "#/system"; return; }   // the admin's home
-  if (session.user.role === "inventory_officer" && !/^\/(inventory|a\/|scan)/.test(path)) { location.hash = "#/inventory?tab=sessions"; return; }
+  if (session.user.role === "inventory_officer" && !/^\/(inventory|a\/|scan)/.test(path)) { location.hash = "#/inventory"; return; }
   if (session.user.role === "superadmin" && path !== "/orgs") { location.hash = "#/orgs"; return; }   // nodes only
   const match = ROUTES.map(([re, mod, args]) => [path.match(re), mod, args]).find(([m]) => m);
   if (!match) { location.hash = "#/"; return; }

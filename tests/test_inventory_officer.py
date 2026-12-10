@@ -52,3 +52,17 @@ class InventoryOfficer(ApiTest):
         self.assertEqual(self.get("/auth/me", user="inventarizator")["user"]["role"] if "user" in
                          self.get("/auth/me", user="inventarizator") else self.get("/auth/me", user="inventarizator")["role"],
                          "inventory_officer")
+
+    def test_recheck_continues_open_one_and_keeps_dates(self):
+        me = self.officer()
+        dep = next(d for d, n in self.get("/assets/meta", user=me)["dep_counts"].items() if n)
+        a = self.post("/inventory/sessions", {"department": dep, "kind": "check", "reuse_open": True}, user=me)
+        b = self.post("/inventory/sessions", {"department": dep, "kind": "check", "reuse_open": True}, user=me)
+        self.assertEqual((b["id"], b.get("reused")), (a["id"], True))          # no second open check of one place
+        inv = a["items"][0]["asset"]["inv_no"]
+        r = self.post(f"/inventory/sessions/{a['id']}/scan", {"code": inv}, user=me)
+        self.assertEqual(r["item"]["result"], "found")
+        self.assertEqual(r["asset"]["inventories"][0]["number"], a["number"])
+        self.post(f"/inventory/sessions/{a['id']}/close", user=me)
+        c = self.post("/inventory/sessions", {"department": dep, "kind": "check", "reuse_open": True}, user=me)
+        self.assertNotEqual(c["id"], a["id"])                                  # closed: a new one starts

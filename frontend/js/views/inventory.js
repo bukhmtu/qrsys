@@ -1,9 +1,10 @@
 // QR inventory: asset register, stock-take list, and the tablet screen of one stock-take.
-import { api, download, session } from "../api.js";
+import { api, download, session, upload } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { assetMeta, canMoveAssets, canWriteAssets, printAndRecord } from "../labels.js";
 import { openScanner } from "../scanner.js";
+import { shrink } from "./asset.js";
 import { CAT_ICON, date, dateTime, debounce, errText, esc, icon, modal, toast } from "../ui.js";
 
 const RESULTS_ORDER = ["found", "labeled", "moved", "new", "pending", "missing"];
@@ -32,14 +33,16 @@ async function renderHome(view, { query }, ctx) {
   const total = assets.filter((a) => a.status !== "written_off").length;
   const labeled = assets.filter((a) => a.label_printed).length;
   const open = sessions.filter((s) => s.status === "open");
+  const officer = session.user.role === "inventory_officer";       // has these tabs in the sidebar
   const st = { tab: ["sessions", "moves"].includes(query.tab) ? query.tab : "registry", q: query.q || "", category: "", department: query.department || "",
     status: "", unlabeled: false, shown: PAGE, sel: new Set() };
 
   view.innerHTML = `
   <div class="page">
     <div class="page-head">
-      <div><h1>${esc(t("inventory"))}</h1><div class="sub">${esc(t("inv_sub"))}</div></div>
+      <div><h1>${esc(officer ? t({ registry: "inv_registry", sessions: "inv_sessions", moves: "mv_tab" }[st.tab]) : t("inventory"))}</h1><div class="sub">${esc(t("inv_sub"))}</div></div>
       <div class="actions">
+        ${write ? `<button class="btn" id="recheck">${icon("undo")}${esc(t("rc_button"))}</button>` : ""}
         <a class="btn" href="#/scan">${icon("scan")}${esc(t("inv_scan"))}</a>
         ${write ? `<a class="btn primary" href="#/inventory/new">${icon("plus")}${esc(t("inv_new_asset"))}</a>` : ""}
       </div>
@@ -50,7 +53,7 @@ async function renderHome(view, { query }, ctx) {
       ${kpi("qr", "linear-gradient(140deg,#fbbf24,#d97706)", t("inv_unlabeled"), assets.length - labeled)}
       ${kpi("clock", "linear-gradient(140deg,#a78bfa,#6a5cff)", t("inv_open_sessions"), open.length)}
     </div>
-    <div class="toolbar">
+    <div class="toolbar" ${officer ? 'style="display:none"' : ""}>
       <div class="tabs glass" id="tabs">
         <button data-t="registry">${esc(t("inv_registry"))}<span class="n">${assets.length}</span></button>
         <button data-t="sessions">${esc(t("inv_sessions"))}<span class="n">${sessions.length}</span></button>
@@ -88,7 +91,7 @@ async function renderHome(view, { query }, ctx) {
         </div>
       </div>
       <div class="table-wrap"><table class="t">
-        <thead><tr>${write ? `<th><input type="checkbox" id="all" title="${esc(t("inv_select_all"))}"></th>` : ""}<th>${esc(t("a_inv_no"))}</th><th>${esc(t("a_name"))}</th><th>${esc(t("a_department"))}</th><th>${esc(t("a_responsible"))}</th><th>${esc(t("a_status"))}</th><th>QR</th></tr></thead>
+        <thead><tr>${write ? `<th><input type="checkbox" id="all" title="${esc(t("inv_select_all"))}"></th>` : ""}<th>${esc(t("a_inv_no"))}</th><th>${esc(t("a_name"))}</th><th>${esc(t("a_department"))}</th><th>${esc(t("a_responsible"))}</th><th>${esc(t("a_status"))}</th><th>${esc(t("rc_last"))}</th><th>QR</th></tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
       <div id="more" style="text-align:center;margin-top:12px"></div>
@@ -103,8 +106,9 @@ async function renderHome(view, { query }, ctx) {
           <td class="code">${esc(a.inv_no)}</td><td>${devCell(a)}</td>
           <td>${esc(a.department || "—")}${a.location ? `<div class="muted">${icon("pin").replace("<svg", '<svg width="11" height="11"')} ${esc(a.location)}</div>` : ""}</td>
           <td>${esc(a.responsible || "—")}</td><td>${statusBadge(a.status)}</td>
+          <td>${a.last_seen_at ? esc(date(a.last_seen_at)) : `<span class="muted">—</span>`}</td>
           <td>${a.label_printed ? `<span class="badge rs-found plain">${icon("check").replace("<svg", '<svg width="12" height="12"')}</span>` : `<span class="muted">—</span>`}</td>
-        </tr>`).join("") || `<tr><td colspan="7" class="empty">${esc(t("nothing_here"))}</td></tr>`;
+        </tr>`).join("") || `<tr><td colspan="8" class="empty">${esc(t("nothing_here"))}</td></tr>`;
       const rest = list.length - st.shown;
       pane.querySelector("#more").innerHTML = rest > 0 ? `<button class="btn sm" id="showmore">${esc(t("inv_show_more", { n: rest }))}</button>` : "";
       pane.querySelector("#showmore")?.addEventListener("click", () => { st.shown += PAGE; paintRows(); });
@@ -190,7 +194,99 @@ async function renderHome(view, { query }, ctx) {
     st.tab === "sessions" ? paintSessions() : st.tab === "moves" ? paintMoves() : paintRegistry();
   };
   view.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => { st.tab = b.dataset.t; paint(); }));
+  view.querySelector("#recheck")?.addEventListener("click", () => recheckDialog(meta, assets));
   paint();
+}
+
+// ------------------------------------------------------------------ re-check a place (a year later)
+
+// Pick a station, enterprise or department: its equipment is listed; starting opens (or continues) a check of it,
+// where tapping a thing opens the camera, and the scan shows its photo and marks it found.
+function recheckDialog(meta, assets) {
+  const counts = meta.dep_counts || {};
+  const last = meta.last_counts || {};
+  const live = assets.filter((a) => a.status !== "written_off");
+  const deps = meta.departments.filter((d) => counts[d]);
+  const m = modal(`
+    <h2>${esc(t("rc_title"))}</h2>
+    <div class="muted">${esc(t("rc_hint"))}</div>
+    <div class="field" style="margin-top:14px"><label>${esc(t("inv_dep_or_unit"))}</label>
+      <input class="input" id="dep" list="rcdeps" autocomplete="off" placeholder="${esc(t("inv_dep_placeholder"))}">
+      <datalist id="rcdeps">${deps.map((d) => `<option value="${esc(d)}" label="${esc(t("inv_dep_n", { n: counts[d] }))}${last[d] ? " · " + esc(date(last[d])) : ""}"></option>`).join("")}</datalist></div>
+    <div id="rcinfo" style="margin-top:12px"></div>
+    <div class="foot"><button class="btn" data-close>${esc(t("cancel"))}</button><button class="btn primary" id="go" disabled>${icon("scan")}${esc(t("rc_start"))}</button></div>`, { wide: true });
+  const el = m.el;
+  let list = [];
+  const sync = () => {
+    const dep = el.querySelector("#dep").value.trim();
+    list = live.filter((a) => a.department === dep).sort((x, y) => x.inv_no.localeCompare(y.inv_no));
+    el.querySelector("#go").disabled = !list.length;
+    el.querySelector("#rcinfo").innerHTML = !dep ? "" : !list.length
+      ? `<div class="check warn"><span class="dot"></span><span>${esc(t("rc_none"))}</span></div>`
+      : `<div class="check info"><span class="dot"></span><span>${esc(t("rc_found", { n: list.length, d: last[dep] ? date(last[dep]) : t("rc_never") }))}</span></div>
+        <div class="table-wrap" style="margin-top:10px;max-height:44vh"><table class="t">
+          <thead><tr><th>${esc(t("a_inv_no"))}</th><th>${esc(t("a_name"))}</th><th>${esc(t("a_location"))}</th><th>${esc(t("rc_last"))}</th></tr></thead>
+          <tbody>${list.map((a) => `<tr class="click" data-inv="${esc(a.inv_no)}"><td class="code">${esc(a.inv_no)}</td><td>${devCell(a)}</td>
+            <td>${esc(a.location || "—")}</td><td>${a.last_seen_at ? esc(date(a.last_seen_at)) : `<span class="muted">—</span>`}</td></tr>`).join("")}</tbody>
+        </table></div>`;
+    el.querySelectorAll("#rcinfo tr[data-inv]").forEach((tr) => tr.addEventListener("click", () => start(tr.dataset.inv)));
+  };
+  const start = async (inv) => {
+    el.querySelector("#go").disabled = true;
+    try {
+      const s = await api("/inventory/sessions", { method: "POST", body: { kind: "check", reuse_open: true,
+        department: el.querySelector("#dep").value.trim(), commission: session.user.full_name } });
+      m.close();
+      toast(s.reused ? t("rc_continued", { n: s.number }) : t("inv_session_created", { n: s.number }), "ok");
+      location.hash = `#/inventory/s/${s.id}${inv ? `?scan=${encodeURIComponent(inv)}` : ""}`;   // tapped a thing: scan it now
+    } catch (err) { toast(errText(err), "err"); el.querySelector("#go").disabled = false; }
+  };
+  el.querySelector("#dep").addEventListener("input", sync);
+  el.querySelector("#go").addEventListener("click", () => start(null));
+}
+
+// What a scan found: its photo and details, marked found; the dates of every stock-take that saw it.
+function foundDialog(r, wanted, sid, onPhoto) {
+  const a = r.asset;
+  const other = wanted && wanted.asset.inv_no !== a.inv_no;
+  const write = canWriteAssets();
+  const m = modal(`
+    <div class="found-card">
+      <div class="found-photo" id="fph">${icon(CAT_ICON[a.category] || "box")}</div>
+      <div class="found-body">
+        <div>${resBadge(r.item.result)} ${r.already ? `<span class="muted">${esc(t("inv_already"))}</span>` : ""}</div>
+        <h2 style="margin:8px 0 2px">${esc(a.name)}</h2>
+        <div class="code muted">${esc(a.inv_no)}${a.serial ? ` · S/N ${esc(a.serial)}` : ""}</div>
+        <dl class="kv" style="margin-top:12px">
+          <dt>${esc(t("a_department"))}</dt><dd>${esc(a.department || "—")}</dd>
+          <dt>${esc(t("a_location"))}</dt><dd>${esc(r.item.found_location || a.location || "—")}</dd>
+          <dt>${esc(t("a_responsible"))}</dt><dd>${esc(a.responsible || "—")}</dd>
+          <dt>${esc(t("a_status"))}</dt><dd>${statusBadge(a.status)}</dd>
+          <dt>${esc(t("rc_dates"))}</dt><dd>${(a.inventories || []).map((x) => `${esc(date(x.on_date))} <span class="muted">№ ${esc(x.number)}</span>`).join("<br>") || "—"}</dd>
+        </dl>
+      </div>
+    </div>
+    ${other ? `<div class="check warn" style="margin-top:12px"><span class="dot"></span><span>${esc(t("rc_other", { want: `${wanted.asset.name} (${wanted.asset.inv_no})` }))}</span></div>` : ""}
+    <div class="foot">
+      ${write && !a.has_photo ? `<label class="btn" style="margin-right:auto">${icon("camera")}${esc(t("inv_add_photo"))}<input type="file" id="ph" accept="image/*" capture="environment" hidden></label>` : `<span style="margin-right:auto"></span>`}
+      <a class="btn" href="#/a/${esc(a.inv_no)}?s=${sid}" data-close>${esc(t("inv_open_card"))}</a>
+      <button class="btn primary" data-close>${icon("check")}${esc(t("rc_next"))}</button>
+    </div>`, { wide: true });
+  const box = m.el.querySelector("#fph");
+  const show = (blob) => { box.style.backgroundImage = `url(${URL.createObjectURL(blob)})`; box.classList.add("has"); box.innerHTML = ""; };
+  if (a.has_photo) api(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { raw: true }).then((x) => x.blob()).then(show).catch(() => {});
+  m.el.querySelector("#ph")?.addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const file = await shrink(f);
+      await upload(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { file });
+      show(file);
+      e.target.closest("label").remove();
+      onPhoto?.();
+      toast(t("inv_saved"), "ok");
+    } catch (err) { toast(errText(err), "err"); }
+  });
 }
 
 function kpi(ico, bg, label, value, small = "") {
@@ -392,7 +488,7 @@ async function linksDialog(ctx) {
 
 // ------------------------------------------------------------------ one stock-take (tablet screen)
 
-async function renderSession(view, { id }, ctx) {
+async function renderSession(view, { id, query = {} }, ctx) {
   const s = await api(`/inventory/sessions/${id}`);
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("inventory"), `№ ${s.number}`]);
@@ -557,6 +653,19 @@ async function renderSession(view, { id }, ctx) {
     }
   };
 
+  // tap a thing in the list: the camera opens; the scan shows the thing with its photo and marks it found
+  const scanFor = (it) => {
+    let sc = null;
+    sc = openScanner({ title: t("rc_scan_title"), sub: `${it.asset.name} · ${it.asset.inv_no}`,
+      onCode: async (code) => {
+        const r = await doScan(code, true);
+        if (!r) return { html: `<span class="badge rs-missing">${esc(t("e_asset_not_found"))}</span><code>${esc(code.slice(-40))}</code>` };
+        sc?.close();
+        foundDialog(r, it, s.id, () => refreshItem());
+        return null;
+      } });
+  };
+
   const paintRows = () => {
     const q = st.q.toLowerCase();
     const list = [...byId.values()].filter((it) => (!st.filter || it.result === st.filter) && (!q || [it.asset.inv_no, it.asset.name,
@@ -583,7 +692,7 @@ async function renderSession(view, { id }, ctx) {
     if (!tr) return;
     const it = byId.get(+tr.dataset.id);
     const btn = e.target.closest("button");
-    if (!btn) { location.hash = `#/a/${tr.dataset.inv}?s=${s.id}`; return; }
+    if (!btn) { if (write) scanFor(it); else location.hash = `#/a/${tr.dataset.inv}?s=${s.id}`; return; }
     try {
       if (btn.hasAttribute("data-print")) { await printOne(it.asset); return; }
       const body = btn.hasAttribute("data-found") ? { result: "found", found_location: room() || it.expected_location || null } : { result: "pending" };
@@ -610,4 +719,9 @@ async function renderSession(view, { id }, ctx) {
   paintProgress();
   paintRows();
   view.querySelector("#wedge input")?.focus();
+  const asked = write && query.scan && [...byId.values()].find((x) => x.asset.inv_no === query.scan);
+  if (asked) {                     // came from the re-check dialog by tapping a thing: scan it now, once
+    history.replaceState(null, "", `#/inventory/s/${s.id}`);
+    scanFor(asked);
+  }
 }
