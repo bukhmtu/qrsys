@@ -81,7 +81,7 @@ def _startup() -> None:
     with SessionLocal() as db:
         if os.getenv("QRSYS_SEED", "demo") != "none":   # "none": an empty server, nodes are set up by superadmin
             seed(db)
-            ensure_role_accounts(db)          # roles added later get their ready account too
+        ensure_role_accounts(db)              # roles added later get their ready account too (seeded nodes only)
         orgs.ensure_platform(db)              # the platform administrator who sets up the railway nodes
         ledger.backfill_unit_moves(db)        # stations get what was issued to them before they had a balance
         assets.move_photos_to_db(db)          # photos live in the database (hosts may have no lasting disk)
