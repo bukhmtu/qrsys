@@ -27,7 +27,7 @@ from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclatur
                      User, Asset)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
 from .security import create_token, read_token, verify_password
-from .seed import seed
+from .seed import ensure_role_accounts, seed
 
 app = FastAPI(title=APP_NAME, version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.router.route_class = FastRoute      # endpoints encode their own JSON, see fastjson.py
@@ -81,6 +81,7 @@ def _startup() -> None:
     with SessionLocal() as db:
         if os.getenv("QRSYS_SEED", "demo") != "none":   # "none": an empty server, nodes are set up by superadmin
             seed(db)
+            ensure_role_accounts(db)          # roles added later get their ready account too
         orgs.ensure_platform(db)              # the platform administrator who sets up the railway nodes
         ledger.backfill_unit_moves(db)        # stations get what was issued to them before they had a balance
         assets.move_photos_to_db(db)          # photos live in the database (hosts may have no lasting disk)

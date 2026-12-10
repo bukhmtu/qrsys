@@ -41,3 +41,14 @@ class InventoryOfficer(ApiTest):
         self.get("/fixed/moves", user=me)
         self.post("/fixed/moves", {"codes": ["X"], "to_department": "Y"}, user=me, status=403)
         self.post("/inventory/sessions", {"kind": "initial"}, user=me, status=400)       # first visit needs a place
+
+    def test_ready_account(self):
+        from app.db import SessionLocal
+        from app.seed import ensure_role_accounts
+        with SessionLocal() as db:
+            ensure_role_accounts(db)          # a later start makes nothing twice
+        officers = [u for u in self.get("/users", user="admin") if u["role"] == "inventory_officer"]
+        self.assertIn("inventarizator", [u["username"] for u in officers])
+        self.assertEqual(self.get("/auth/me", user="inventarizator")["user"]["role"] if "user" in
+                         self.get("/auth/me", user="inventarizator") else self.get("/auth/me", user="inventarizator")["role"],
+                         "inventory_officer")

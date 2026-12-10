@@ -31,8 +31,11 @@ DEMO_USERS = [
     ("omborxona", "Omborxona (Склад МТС)", "Omborxona mudiri", "storekeeper"),
     ("nurbulok", "Нурбулок — Stansiya boshlig'i", "Stansiya boshlig'i (Нурбулок)", "station_head"),
     ("rahbar", "Ruxsat beruvchi rahbar", "Ruxsat beruvchi rahbar", "director"),
+    ("inventarizator", "Inventarizatsiya xodimi", "Inventarizatsiya xodimi", "inventory_officer"),
     ("admin", "Tizim administratori", "Administrator", "admin"),
 ]
+# roles added after a server was first seeded: their account is made on the next start (see ensure_role_accounts)
+LATER_ROLES = ("inventory_officer",)
 
 # (code, name, OKEI code, unit, account, category, wear months)
 NOMENCLATURE = [
@@ -46,6 +49,23 @@ NOMENCLATURE = [
     ("ЦБ-047531", "Кондиционер 12", "796", "шт", "1080", "equipment", None),
     ("ЦБ-050001", "Котел отопления", None, "to'plam", "1080", "equipment", None),
 ]
+
+
+def ensure_role_accounts(db: Session) -> None:
+    """A server seeded before a role existed gets that role's ready account too, like the other roles have.
+    Only in the organization that has the seeded accounts, and only while it has nobody in that role."""
+    org_id = db.scalar(select(User.org_id).where(User.username == "material.buxgalter"))
+    if not org_id:
+        return
+    for username, full, pos, role in DEMO_USERS:
+        if role not in LATER_ROLES:
+            continue
+        if db.scalar(select(User.id).where(User.org_id == org_id, User.role == role).limit(1)) \
+                or db.scalar(select(User.id).where(User.username == username)):
+            continue
+        db.add(User(org_id=org_id, username=username, full_name=full, position=pos, role=role,
+                    password_hash=hash_password(_pw(username)), password_enc=seal(_pw(username))))
+    db.commit()
 
 
 def seed(db: Session) -> None:

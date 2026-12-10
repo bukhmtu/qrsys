@@ -39,7 +39,7 @@ LOGIN_LOCK_MINUTES = int(os.getenv("LOGIN_LOCK_MINUTES", "15"))
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,59}$")
 PINFL_RE = re.compile(r"^\d{14}$")
 ROLE_SUFFIX = {"station_head": "", "storekeeper": "ombor", "director": "rahbar",
-               "chief_accountant": "bosh.buxgalter", "accountant": "material.buxgalter", "admin": "admin"}
+               "chief_accountant": "bosh.buxgalter", "accountant": "material.buxgalter", "inventory_officer": "inventarizator", "admin": "admin"}
 COMMON_PASSWORDS = {"12345678", "123456789", "1234567890", "password", "password1", "qwerty123", "qwertyui",
                     "11111111", "00000000", "abc12345", "parol123", "admin123", "demo1234", "qrsys123"}
 _ALPHABET = "abcdefghjkmnpqrstuvwxyz"          # no i, l, o: easy to read off a printed slip
