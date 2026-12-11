@@ -53,21 +53,60 @@ export async function makeDetector({ native = true } = {}) {
   };
 }
 
-/** Start the camera in <video>; calls onCode(text) for each new code. Stops by itself when the video leaves the page. */
-export async function startCamera(video, onCode, onError) {
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-  } catch (err) {
-    const key = { NotAllowedError: "inv_camera_denied", NotFoundError: "inv_camera_none", OverconstrainedError: "inv_camera_none",
-      NotReadableError: "inv_camera_busy" }[err.name];
-    onError?.(key ? t(key) : (err.message || t("e_generic")));
-    return () => {};
-  }
-  video.srcObject = stream;
+const CAM_KEY = "qrsys.camera";            // the camera last chosen on this device
+const BACK = /back|rear|environment|world|задн|тыл|orqa/i;
+
+const cameraError = (err) => {
+  const key = { NotAllowedError: "inv_camera_denied", NotFoundError: "inv_camera_none", OverconstrainedError: "inv_camera_none",
+    NotReadableError: "inv_camera_busy" }[err.name];
+  return key ? t(key) : (err.message || t("e_generic"));
+};
+
+/** Start the camera in <video>; calls onCode(text) for each new code. Stops by itself when the video leaves the page.
+ *  Windows tablets ignore "facingMode" and open the front camera, so the cameras are listed after the first start:
+ *  the one chosen before (or one named back/rear) is used, and onCameras(n, next) lets a button switch between them. */
+export async function startCamera(video, onCode, onError, onCameras) {
+  let stream = null;
+  const open = async (deviceId) => {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } } });
+    stream?.getTracks().forEach((tr) => tr.stop());
+    stream = s;
+    video.srcObject = s;
+    await video.play().catch(() => {});
+    const id = s.getVideoTracks()[0]?.getSettings?.().deviceId;
+    if (deviceId && id) localStorage.setItem(CAM_KEY, id);
+    return id;
+  };
   video.setAttribute("playsinline", "");
   video.muted = true;
-  await video.play().catch(() => {});
+  let current;
+  try {
+    const saved = localStorage.getItem(CAM_KEY);
+    current = await open(saved || null).catch((err) => { if (saved) return open(null); throw err; });
+  } catch (err) {
+    onError?.(cameraError(err));
+    return () => {};
+  }
+  let cams = [];
+  try {   // labels are only filled in once the camera is allowed
+    cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput" && d.deviceId);
+  } catch { /* no list: no switch */ }
+  if (!localStorage.getItem(CAM_KEY)) {
+    const back = cams.find((c) => BACK.test(c.label));
+    if (back && back.deviceId !== current) current = await open(back.deviceId).catch(() => current);
+  }
+  let busy = false;
+  const next = async () => {
+    if (busy || cams.length < 2) return;
+    busy = true;
+    const i = cams.findIndex((c) => c.deviceId === current);
+    const cam = cams[(i + 1) % cams.length];
+    try { current = await open(cam.deviceId); } catch (err) { onError?.(cameraError(err)); }
+    busy = false;
+    return cams.find((c) => c.deviceId === current)?.label || "";
+  };
+  onCameras?.(cams.length, next);
   let detect;
   try {
     detect = await makeDetector();
@@ -79,10 +118,11 @@ export async function startCamera(video, onCode, onError) {
   let stopped = false;
   let last = "";
   let lastAt = 0;
-  const stop = () => { stopped = true; stream.getTracks().forEach((tr) => tr.stop()); };
+  const stop = () => { stopped = true; stream?.getTracks().forEach((tr) => tr.stop()); };
   const tick = async () => {
     if (stopped) return;
     if (!video.isConnected) { stop(); return; }
+    if (busy) { setTimeout(tick, 220); return; }
     try {
       if (video.readyState >= 2) {
         const text = await detect(video);
@@ -104,7 +144,8 @@ export async function startCamera(video, onCode, onError) {
 export function scannerBlock() {
   const state = cameraState();
   const html = `
-    ${state === "ok" ? `<div class="cam"><video></video><div class="frame"></div><div class="cam-msg">${esc(t("inv_point_camera"))}</div></div>`
+    ${state === "ok" ? `<div class="cam"><video></video><div class="frame"></div><div class="cam-msg">${esc(t("inv_point_camera"))}</div>
+        <button type="button" class="cam-switch" hidden title="${esc(t("inv_camera_switch"))}" aria-label="${esc(t("inv_camera_switch"))}">${icon("flip")}<span>${esc(t("inv_camera_switch"))}</span></button></div>`
       : `<div class="check info"><span class="dot"></span><span>${esc(t(state === "insecure" ? "inv_camera_insecure" : "inv_camera_unsupported"))}</span></div>`}
     <form class="scanbox" style="margin-top:12px" data-manual>${icon("scan")}<input class="input" name="code" placeholder="${esc(t("inv_scan_input"))}" autocomplete="off" autocapitalize="characters" spellcheck="false"></form>
     <div class="scan-log" data-log></div>`;
@@ -124,7 +165,17 @@ export function scannerBlock() {
       startCamera(video, async (text) => {
         cam.classList.remove("flash"); void cam.offsetWidth; cam.classList.add("flash");
         await onCode(text);
-      }, (msg) => { el.querySelector(".cam-msg").textContent = msg; });
+      }, (msg) => { el.querySelector(".cam-msg").textContent = msg; }, (n, next) => {
+        const b = cam.querySelector(".cam-switch");
+        if (n < 2) return;
+        b.hidden = false;
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          const label = await next();
+          b.disabled = false;
+          if (label) el.querySelector(".cam-msg").textContent = label;
+        });
+      });
     } else {
       form.code.focus();
     }
