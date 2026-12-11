@@ -3,7 +3,7 @@ import { api, session, upload } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { assetMeta, canWriteAssets, labelHtml, printAndRecord, qrSvg } from "../labels.js";
-import { scannerBlock } from "../scanner.js";
+import { photoButtons, scannerBlock, wirePhoto } from "../scanner.js";
 import { dateTime, errText, esc, icon, modal, money, toast } from "../ui.js";
 import { resBadge, statusBadge } from "./inventory.js";
 
@@ -91,7 +91,7 @@ async function renderCard(view, { inv, query }, ctx) {
         ${write ? `<div class="card glass"><div class="actlist">
           <button class="btn" id="status">${icon("sparkle")}${esc(t("inv_change_status"))}</button>
           <button class="btn" id="print">${icon("printer")}${esc(t("inv_reprint"))}</button>
-          <label class="btn">${icon("camera")}${esc(t("inv_add_photo"))}<input type="file" id="photo" accept="image/*" capture="environment" hidden></label>
+          ${photoButtons()}
           <button class="btn" id="note">${icon("chat")}${esc(t("inv_add_note"))}</button>
         </div></div>` : ""}
         <div class="card glass"><div class="photo" id="ph">${a.has_photo ? `<div class="spin"></div>` : `${icon("image").replace("<svg", '<svg width="32" height="32"')}`}</div></div>
@@ -147,10 +147,8 @@ async function renderCard(view, { inv, query }, ctx) {
       run(() => api(`/assets/${encodeURIComponent(a.inv_no)}/note`, { method: "POST", body: { text } }));
     });
   });
-  view.querySelector("#photo")?.addEventListener("change", (e) => {
-    const f = e.target.files[0];
-    if (f) run(async () => upload(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { file: await shrink(f) }));
-  });
+  const pb = view.querySelector(".actlist .photo-btns");
+  if (pb) wirePhoto(pb, (f) => run(async () => upload(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { file: await shrink(f) })));
   view.querySelector("#edit")?.addEventListener("click", () => {
     const m = modal(`<h2>${esc(t("inv_edit"))} · <span class="code">${esc(a.inv_no)}</span></h2>
       <div style="margin-top:14px">${formFields(a, meta)}</div>
@@ -268,8 +266,8 @@ async function renderNew(view, { query }, ctx) {
     <div class="grid g-main">
       <form class="card glass" id="f" autocomplete="off">
         <div class="photo-pick" style="margin-bottom:18px">
-          <label class="thumb" id="thumb" style="cursor:pointer">${icon("camera")}<input type="file" id="photo" accept="image/*" capture="environment" hidden></label>
-          <div><b>${esc(t("a_photo"))}</b><div class="muted">${esc(t("inv_take_photo"))}</div></div>
+          <button type="button" class="thumb" id="thumb" data-photo-cam title="${esc(t("ph_take"))}">${icon("camera")}</button>
+          <div><b>${esc(t("a_photo"))}</b><div class="muted">${esc(t("inv_take_photo"))}</div><div style="margin-top:8px">${photoButtons("sm")}</div></div>
         </div>
         ${formFields(draft, meta)}
       </form>
@@ -307,9 +305,7 @@ async function renderNew(view, { query }, ctx) {
   const setCount = (n) => { count = Math.min(500, Math.max(1, Math.floor(n) || 1)); cp.value = count; };
   view.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => setCount(count + +b.dataset.d)));
   cp.addEventListener("change", () => setCount(Number(cp.value)));
-  view.querySelector("#photo").addEventListener("change", async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
+  wirePhoto(view.querySelector(".photo-pick"), async (f) => {
     photo = await shrink(f);
     const th = view.querySelector("#thumb");
     th.style.backgroundImage = `url(${URL.createObjectURL(photo)})`;

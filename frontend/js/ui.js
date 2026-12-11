@@ -139,13 +139,18 @@ export function errText(err) {
 
 // ---------- modal: returns {el, close}; onMount wires listeners. `guard` (async, true = may close) runs when the
 // user closes it (Esc, a click outside, a [data-close] button), e.g. to ask whether to save; close() itself does not.
-export function modal(html, { wide = false, onMount, sticky = false, guard = null, cls = "" } = {}) {
+// onClose runs once however it closes (e.g. to stop a camera).
+export function modal(html, { wide = false, onMount, onClose, sticky = false, guard = null, cls = "" } = {}) {
   const root = document.getElementById("modal-root");
   const back = document.createElement("div");
   back.className = "modal-back";
   back.innerHTML = `<div class="modal glass strong ${wide ? "wide" : ""} ${cls}" role="dialog" aria-modal="true">${html}</div>`;
   root.appendChild(back);
-  const close = () => { back.remove(); document.removeEventListener("keydown", onKey); };
+  let closed = false;
+  const close = () => {
+    back.remove(); document.removeEventListener("keydown", onKey);
+    if (!closed) { closed = true; onClose?.(); }
+  };
   let asking = false;
   const userClose = async () => {
     if (sticky || asking) return;

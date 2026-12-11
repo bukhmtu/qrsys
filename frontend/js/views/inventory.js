@@ -3,7 +3,7 @@ import { api, download, session, upload } from "../api.js";
 import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { assetMeta, canMoveAssets, canWriteAssets, printAndRecord } from "../labels.js";
-import { openScanner } from "../scanner.js";
+import { openScanner, photoButtons, wirePhoto } from "../scanner.js";
 import { shrink } from "./asset.js";
 import { CAT_ICON, date, dateTime, debounce, errText, esc, icon, modal, toast } from "../ui.js";
 
@@ -344,21 +344,20 @@ function foundDialog(r, wanted, sid, onPhoto) {
     </div>
     ${other ? `<div class="check warn" style="margin-top:12px"><span class="dot"></span><span>${esc(t("rc_other", { want: `${wanted.asset.name} (${wanted.asset.inv_no})` }))}</span></div>` : ""}
     <div class="foot">
-      ${write && !a.has_photo ? `<label class="btn" style="margin-right:auto">${icon("camera")}${esc(t("inv_add_photo"))}<input type="file" id="ph" accept="image/*" capture="environment" hidden></label>` : `<span style="margin-right:auto"></span>`}
+      ${write && !a.has_photo ? `<span id="phb" style="margin-right:auto">${photoButtons()}</span>` : `<span style="margin-right:auto"></span>`}
       <a class="btn" href="#/a/${esc(a.inv_no)}?s=${sid}" data-close>${esc(t("inv_open_card"))}</a>
       <button class="btn primary" data-close>${icon("check")}${esc(t("rc_next"))}</button>
     </div>`, { wide: true });
   const box = m.el.querySelector("#fph");
   const show = (blob) => { box.style.backgroundImage = `url(${URL.createObjectURL(blob)})`; box.classList.add("has"); box.innerHTML = ""; };
   if (a.has_photo) api(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { raw: true }).then((x) => x.blob()).then(show).catch(() => {});
-  m.el.querySelector("#ph")?.addEventListener("change", async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
+  const phb = m.el.querySelector("#phb");
+  if (phb) wirePhoto(phb, async (f) => {
     try {
       const file = await shrink(f);
       await upload(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { file });
       show(file);
-      e.target.closest("label").remove();
+      phb.replaceChildren();
       onPhoto?.();
       toast(t("inv_saved"), "ok");
     } catch (err) { toast(errText(err), "err"); }
