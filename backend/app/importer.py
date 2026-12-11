@@ -172,6 +172,11 @@ class Ctx:
 
 # ------------------------------------------------------------------ units
 
+def default_short_name(name: str, kind: str) -> str:
+    """The short name 1C's own name gives a unit: a station without its "ст." prefix, anything else as it is."""
+    return re.sub(r"^(ст|Ст|СТ)\.?\s+", "", name) if kind == "station" else name
+
+
 def import_units(ctx: Ctx, rows: list[list[str]], commit: bool) -> dict:
     hdr = find_header(rows, [("наименование",), ("код",)])
     if not hdr:
@@ -193,13 +198,15 @@ def import_units(ctx: Ctx, rows: list[list[str]], commit: bool) -> dict:
         if u:
             upd += 1
             if commit:
+                renamed = u.short_name and u.short_name != default_short_name(u.name, u.kind)   # set by hand: keep it
                 u.name, u.kind = name, kind
-                u.short_name = re.sub(r"^(ст|Ст|СТ)\.?\s+", "", name) if kind == "station" else name
+                if not renamed:
+                    u.short_name = default_short_name(name, kind)
         else:
             new += 1
             if commit:
                 ctx.db.add(Unit(org_id=ctx.user.org_id, code=code, name=name, kind=kind,
-                                short_name=re.sub(r"^(ст|Ст|СТ)\.?\s+", "", name) if kind == "station" else name))
+                                short_name=default_short_name(name, kind)))
     return {"summary": {"new": new, "updated": upd}, "preview": preview[:300]}
 
 
