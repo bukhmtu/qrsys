@@ -6,6 +6,7 @@ import { assetMeta, canWriteAssets, labelHtml, printAndRecord, qrSvg } from "../
 import { photoButtons, scannerBlock, wirePhoto } from "../scanner.js";
 import { dateTime, errText, esc, icon, modal, money, toast } from "../ui.js";
 import { resBadge, statusBadge } from "./inventory.js";
+import { writeOffDialog } from "./writeoff.js";
 
 const SPEC_ORDER = ["cpu", "ram_gb", "storage_gb", "screen", "battery", "os", "printer_type", "connection", "ip", "mac", "internet", "internet_type"];
 
@@ -70,7 +71,7 @@ async function renderCard(view, { inv, query }, ctx) {
         <div class="card glass">
           <div class="card-head"><h3>${esc(t("a_specs"))}</h3>${write ? `<button class="btn sm" id="edit" style="margin-left:auto">${icon("pen")}${esc(t("inv_edit"))}</button>` : ""}</div>
           <dl class="kv">
-            ${kv(t("a_department"), a.department)}${a.unit ? kv(t("a_unit"), a.unit.name) : ""}${kv(t("a_location"), a.location)}${kv(t("a_responsible"), a.responsible)}
+            ${a.qty > 1 ? kv(t("a_qty"), t("pcs", { n: a.qty })) : ""}${kv(t("a_department"), a.department)}${a.unit ? kv(t("a_unit"), a.unit.name) : ""}${kv(t("a_location"), a.location)}${kv(t("a_responsible"), a.responsible)}
             ${kv(t("a_year_in"), a.year_in)}${kv(t("a_receipt_doc"), a.receipt_doc)}
             ${kv(t("a_account"), a.account ? `${a.account} — ${t("acc_" + a.account) !== "acc_" + a.account ? t("acc_" + a.account) : ""}` : "")}
             ${kv(t("a_initial_value"), a.initial_value != null ? money(a.initial_value) : "")}${kv(t("a_residual_value"), a.residual_value != null ? money(a.residual_value) : "")}
@@ -93,6 +94,7 @@ async function renderCard(view, { inv, query }, ctx) {
           <button class="btn" id="print">${icon("printer")}${esc(t("inv_reprint"))}</button>
           ${photoButtons()}
           <button class="btn" id="note">${icon("chat")}${esc(t("inv_add_note"))}</button>
+          ${a.status !== "written_off" ? `<button class="btn danger" id="writeoff">${icon("trash")}${esc(t("wo_button"))}</button>` : ""}
         </div></div>` : ""}
         <div class="card glass"><div class="photo" id="ph">${a.has_photo ? `<div class="spin"></div>` : `${icon("image").replace("<svg", '<svg width="32" height="32"')}`}</div></div>
         <div class="card glass"><div class="card-head"><h3>${esc(t("inv_label_preview"))}</h3><span class="muted">50×30</span></div>
@@ -121,6 +123,7 @@ async function renderCard(view, { inv, query }, ctx) {
     qrSvg(a.inv_no).then((svg) => { m.el.querySelector("#pv").innerHTML = labelHtml(a, svg, meta); });
     m.el.querySelector("#go").addEventListener("click", () => { m.close(); run(() => printAndRecord([a])); });
   });
+  view.querySelector("#writeoff")?.addEventListener("click", () => writeOffDialog(a, { onDone: () => reload() }));
   view.querySelector("#status")?.addEventListener("click", () => {
     const m = modal(`<h2>${esc(t("inv_change_status"))}</h2>
       <div class="seg wide" id="sg" style="margin-top:14px">${meta.statuses.map((s) => `<button data-s="${s}" class="${a.status === s ? "on" : ""}">${esc(t("as_" + s))}</button>`).join("")}</div>
@@ -179,6 +182,9 @@ function eventLi(e) {
   else if (e.kind === "label") what = `${t("inv_copies")}: ${d.copies || 1}`;
   else if (e.kind === "missing") what = d.session ? `№ ${d.session}` : "";
   else if (e.kind === "imported") what = d.source || "";
+  else if (e.kind === "counted") what = [d.session ? `№ ${d.session}` : "", t("cnt_of", { n: d.counted, of: d.expected })].filter(Boolean).join(" · ");
+  else if (e.kind === "written_off") what = [t("pcs", { n: d.qty }), d.reason ? t("wo_" + d.reason) : "", d.left ? t("wo_left", { n: d.left }) : "",
+    d.session ? `№ ${d.session}` : "", d.note || ""].filter(Boolean).join(" · ");
   return `<li class="ev-${esc(e.kind)}"><div><b>${esc(t("inv_ev_" + e.kind))}</b></div>
     <div class="when">${esc(dateTime(e.at))}${e.user ? " · " + esc(e.user) : ""}</div>${what ? `<div class="what">${esc(what)}</div>` : ""}</li>`;
 }
@@ -278,7 +284,8 @@ async function renderNew(view, { query }, ctx) {
           <div class="muted" style="margin-top:12px">${esc(t("inv_label_size"))}</div>
           <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><span>${esc(t("inv_qty"))}</span>
             <div class="stepper"><button type="button" data-d="-1">−</button><input id="cp" class="cell" inputmode="numeric" value="1" style="width:64px;text-align:center"><button type="button" data-d="1">+</button></div></div>
-          <div class="muted" style="margin-top:8px;font-size:13px">${esc(t("inv_qty_hint"))}</div>
+          <label class="toggle" id="olw" style="display:none;margin-top:10px"><input type="checkbox" id="ol"> <span>${esc(t("set_one_label"))}</span></label>
+          <div class="muted" id="qh" style="margin-top:8px;font-size:13px">${esc(t("inv_qty_hint"))}</div>
           <div class="sep"></div>
           <div class="actlist">
             <button class="btn primary" id="saveprint" style="justify-content:center">${icon("printer")}${esc(t("inv_save_print"))}</button>
@@ -302,7 +309,15 @@ async function renderNew(view, { query }, ctx) {
   });
   wireStatusSeg(form, preview);
   const cp = view.querySelector("#cp");
-  const setCount = (n) => { count = Math.min(500, Math.max(1, Math.floor(n) || 1)); cp.value = count; };
+  const ol = view.querySelector("#ol");
+  const syncOne = () => {           // several pieces: one QR for all (chairs, desks) or one QR each
+    view.querySelector("#olw").style.display = count > 1 ? "" : "none";
+    view.querySelector("#qh").textContent = count > 1 && ol.checked ? t("set_one_label_hint", { n: count }) : t("inv_qty_hint");
+  };
+  ol.checked = form.querySelector('[name="category"]').value === "furniture";
+  ol.addEventListener("change", syncOne);
+  form.querySelector('[name="category"]').addEventListener("change", (e) => { ol.checked = e.target.value === "furniture"; syncOne(); });
+  const setCount = (n) => { count = Math.min(500, Math.max(1, Math.floor(n) || 1)); cp.value = count; syncOne(); };
   view.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => setCount(count + +b.dataset.d)));
   cp.addEventListener("change", () => setCount(Number(cp.value)));
   wirePhoto(view.querySelector(".photo-pick"), async (f) => {
@@ -315,15 +330,16 @@ async function renderNew(view, { query }, ctx) {
     const body = readForm(form);
     if (!body.name && !body.brand_model) { toast(t("e_name_required"), "err"); form.querySelector('[name="name"]').focus(); return; }
     setCount(Number(cp.value));
-    if (count > 1 && body.serial) { toast(t("e_serial_with_quantity"), "err"); form.querySelector('[name="serial"]').focus(); return; }
+    const one = count > 1 && ol.checked;
+    if (count > 1 && !one && body.serial) { toast(t("e_serial_with_quantity"), "err"); form.querySelector('[name="serial"]').focus(); return; }
     btn.disabled = true;
     try {
-      let a = await api("/assets", { method: "POST", body: { ...body, quantity: count, session_id: sess?.id || null } });
+      let a = await api("/assets", { method: "POST", body: { ...body, quantity: count, one_label: one, session_id: sess?.id || null } });
       const all = a.batch || [a];
       if (photo) for (const x of all) await upload(`/assets/${encodeURIComponent(x.inv_no)}/photo`, { file: photo }).catch(() => null);
       if (andPrint) await printAndRecord(all);          // one label per piece, each with its own QR
       toast(all.length > 1 ? t("inv_saved_many", { n: all.length, from: all[0].inv_no, to: all[all.length - 1].inv_no })
-        : `${t("inv_saved")}: ${a.inv_no}`, "ok");
+        : `${t("inv_saved")}: ${a.inv_no}${a.qty > 1 ? ` (${t("pcs", { n: a.qty })})` : ""}`, "ok");
       location.hash = sess ? `#/inventory/s/${sess.id}` : all.length > 1 ? "#/inventory" : `#/a/${a.inv_no}`;
     } catch (err) { toast(errText(err), "err"); btn.disabled = false; }
   };

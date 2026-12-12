@@ -293,6 +293,8 @@ class Asset(Base):
     residual_value: Mapped[Decimal | None] = mapped_column(Money)
     useful_life: Mapped[int | None] = mapped_column(Integer)           # years; None = category default
     status: Mapped[str] = mapped_column(String(20), default="working", index=True)  # working|repair|broken|written_off
+    # pieces under this one QR: a set of chairs or desks carries one label; the count is checked at a stock-take
+    qty: Mapped[int] = mapped_column(Integer, default=1)
     specs: Mapped[dict | None] = mapped_column(JSON)
     notes: Mapped[str | None] = mapped_column(Text)
     source_ref: Mapped[str | None] = mapped_column(String(120), index=True)  # "Kompyuterlar#12" for re-import checks
@@ -357,6 +359,9 @@ class InventoryItem(Base):
     scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scanned_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str | None] = mapped_column(Text)
+    expected_qty: Mapped[int | None] = mapped_column(Integer)         # pieces on the books when the count began
+    counted: Mapped[int | None] = mapped_column(Integer)              # pieces counted (None = not counted: all there)
+    written_off: Mapped[int] = mapped_column(Integer, default=0)      # pieces taken off the books during the count
     session: Mapped[InventorySession] = relationship(back_populates="items")
     asset: Mapped[Asset] = relationship()
     scanner: Mapped[User | None] = relationship()

@@ -5,6 +5,7 @@ import { t } from "../i18n.js";
 import { assetMeta, canMoveAssets, canWriteAssets, printAndRecord } from "../labels.js";
 import { openScanner, photoButtons, wirePhoto } from "../scanner.js";
 import { shrink } from "./asset.js";
+import { countBlock } from "./writeoff.js";
 import { CAT_ICON, date, dateTime, debounce, errText, esc, icon, modal, toast } from "../ui.js";
 
 const RESULTS_ORDER = ["found", "labeled", "moved", "new", "pending", "missing"];
@@ -13,7 +14,7 @@ const PAGE = 150;
 export const resBadge = (r) => `<span class="badge rs-${esc(r)}">${esc(t("res_" + r))}</span>`;
 export const statusBadge = (s) => `<span class="badge as-${esc(s)}">${esc(t("as_" + s))}</span>`;
 export const devCell = (a) => `<div class="dev"><span class="cell-ico">${icon(CAT_ICON[a.category] || "box")}</span>
-  <div><b>${esc(a.name)}</b><small>${esc([t("cat_" + a.category), a.serial ? "S/N " + a.serial : a.spec || "", a.ext_inv_no ? "1C " + a.ext_inv_no : ""].filter(Boolean).join(" · "))}</small></div></div>`;
+  <div><b>${esc(a.name)}</b>${a.qty > 1 ? ` <span class="qty-tag">× ${a.qty}</span>` : ""}<small>${esc([t("cat_" + a.category), a.serial ? "S/N " + a.serial : a.spec || "", a.ext_inv_no ? "1C " + a.ext_inv_no : ""].filter(Boolean).join(" · "))}</small></div></div>`;
 
 export async function render(view, params, ctx) {
   if (params.page === "session") return renderSession(view, params, ctx);
@@ -342,12 +343,15 @@ function foundDialog(r, wanted, sid, onPhoto) {
         </dl>
       </div>
     </div>
+    ${write && sid && r.item.session_id && (a.qty > 1 || (r.item.expected_qty || 1) > 1) ? `<div id="fcount" style="margin-top:12px"></div>` : ""}
     ${other ? `<div class="check warn" style="margin-top:12px"><span class="dot"></span><span>${esc(t("rc_other", { want: `${wanted.asset.name} (${wanted.asset.inv_no})` }))}</span></div>` : ""}
     <div class="foot">
       ${write && !a.has_photo ? `<span id="phb" style="margin-right:auto">${photoButtons()}</span>` : `<span style="margin-right:auto"></span>`}
       <a class="btn" href="#/a/${esc(a.inv_no)}?s=${sid}" data-close>${esc(t("inv_open_card"))}</a>
       <button class="btn primary" data-close>${icon("check")}${esc(t("rc_next"))}</button>
     </div>`, { wide: true });
+  const cbox = m.el.querySelector("#fcount");
+  if (cbox) countBlock(cbox, { item: r.item, asset: a, sid, onChange: () => onPhoto?.() });
   const box = m.el.querySelector("#fph");
   const show = (blob) => { box.style.backgroundImage = `url(${URL.createObjectURL(blob)})`; box.classList.add("has"); box.innerHTML = ""; };
   if (a.has_photo) api(`/assets/${encodeURIComponent(a.inv_no)}/photo`, { raw: true }).then((x) => x.blob()).then(show).catch(() => {});
@@ -682,7 +686,9 @@ async function renderSession(view, { id, query = {} }, ctx) {
         ${showUpdate ? `<button class="btn sm" id="apply">${icon("pin")}${esc(t(roomMoved || deptMoved ? "inv_found_update" : "inv_set_room", { room: it.found_location }))}</button>` : ""}
         ${write && !a.label_printed ? `<button class="btn sm" id="lbl">${icon("printer")}${esc(t("inv_reprint"))}</button>` : ""}
         <a class="btn sm" href="#/a/${esc(a.inv_no)}?s=${s.id}">${esc(t("inv_open_card"))}</a>
-      </div></div>`;
+      </div></div>${write && (a.qty > 1 || (it.expected_qty || 1) > 1) ? `<div id="lcount" style="margin-top:10px"></div>` : ""}`;
+    const lc = box.querySelector("#lcount");
+    if (lc) countBlock(lc, { item: it, asset: a, sid: s.id, onChange: (x) => { byId.set(x.item.id, x.item); st.last = { ...st.last, item: x.item, asset: { ...a, ...x.asset } }; paintRows(); } });
     box.querySelector("#apply")?.addEventListener("click", async () => {
       try {
         st.last = await api(`/inventory/sessions/${s.id}/items/${it.id}`, { method: "POST", body: { apply_location: true } });
@@ -748,7 +754,7 @@ async function renderSession(view, { id, query = {} }, ctx) {
       <tr class="click" data-id="${it.id}" data-inv="${esc(it.asset.inv_no)}">
         <td class="code">${esc(it.asset.inv_no)}</td><td>${devCell(it.asset)}</td><td>${place(it)}</td>
         <td>${esc(it.asset.responsible || "—")}</td>
-        <td>${resBadge(it.result)}${it.scanned_at ? `<div class="muted">${esc(dateTime(it.scanned_at))}</div>` : ""}</td>
+        <td>${resBadge(it.result)}${(it.expected_qty || 1) > 1 ? ` <span class="qty-tag${it.counted != null && it.counted < it.expected_qty ? " short" : ""}">${it.counted ?? "?"} / ${it.expected_qty}</span>` : ""}${it.written_off ? ` <span class="qty-tag short">−${it.written_off}</span>` : ""}${it.scanned_at ? `<div class="muted">${esc(dateTime(it.scanned_at))}</div>` : ""}</td>
         <td style="text-align:right;white-space:nowrap">${write ? (it.result === "pending"
           ? `<button class="btn sm" data-found>${icon("check")}${esc(t("inv_mark_found"))}</button>`
           : ["found", "moved", "labeled"].includes(it.result) ? `<button class="btn sm ghost" data-undo title="${esc(t("inv_undo"))}">${icon("undo")}</button>` : "") : ""}

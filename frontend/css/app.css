@@ -882,3 +882,17 @@ input[type="file"]::file-selector-button { font: 600 12.5px var(--font); color: 
 .photo-cam { aspect-ratio: 4 / 3; }
 .photo-cam video { object-fit: contain; }
 @media (max-width: 420px) { .scan-row .btn span { display: none; } }
+
+/* a set under one QR: its count, and pieces taken off the books */
+.qty-tag { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 18px;
+  background: var(--accent-soft); color: var(--accent); vertical-align: 1px; white-space: nowrap; }
+.qty-tag.short { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+.countbox { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--surface-2); }
+.countbox .cb-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.countbox .cb-label { margin-left: auto; font-weight: 600; }
+.countbox .cb-note { font-size: 13px; }
+.countbox .check { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.countbox .check .btn { margin-left: auto; }
+@media (max-width: 560px) { .countbox .cb-label { margin-left: 0; } }
+.field > .stepper { align-self: flex-start; }

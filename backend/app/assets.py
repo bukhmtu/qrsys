@@ -138,7 +138,7 @@ def asset_row(a: Asset) -> dict:
     return {"id": a.id, "inv_no": a.inv_no, "category": a.category, "name": a.name, "brand_model": a.brand_model,
             "serial": a.serial, "department": a.department, "location": a.location, "responsible": a.responsible,
             "account": a.account, "year_in": a.year_in, "status": a.status, "ext_inv_no": a.ext_inv_no,
-            "unit_id": a.unit_id,
+            "unit_id": a.unit_id, "qty": a.qty or 1,
             "spec": (a.specs or {}).get("cpu") or (a.specs or {}).get("printer_type"),
             "label_printed": a.label_printed_at is not None,
             "last_seen_at": a.last_seen_at.isoformat() if a.last_seen_at else None}
@@ -147,7 +147,7 @@ def asset_row(a: Asset) -> dict:
 # asset_row from plain columns, for long lists: building full Asset objects cost more than the query itself
 _ROW_COLS = (Asset.id, Asset.inv_no, Asset.category, Asset.name, Asset.brand_model, Asset.serial, Asset.department,
              Asset.location, Asset.responsible, Asset.account, Asset.year_in, Asset.status, Asset.ext_inv_no,
-             Asset.unit_id, Asset.specs, Asset.label_printed_at, Asset.last_seen_at)
+             Asset.unit_id, Asset.specs, Asset.label_printed_at, Asset.last_seen_at, Asset.qty)
 
 
 def _row_from_cols(r) -> dict:
@@ -155,7 +155,7 @@ def _row_from_cols(r) -> dict:
     return {"id": r.id, "inv_no": r.inv_no, "category": r.category, "name": r.name, "brand_model": r.brand_model,
             "serial": r.serial, "department": r.department, "location": r.location, "responsible": r.responsible,
             "account": r.account, "year_in": r.year_in, "status": r.status, "ext_inv_no": r.ext_inv_no,
-            "unit_id": r.unit_id, "spec": specs.get("cpu") or specs.get("printer_type"),
+            "unit_id": r.unit_id, "qty": r.qty or 1, "spec": specs.get("cpu") or specs.get("printer_type"),
             "label_printed": r.label_printed_at is not None,
             "last_seen_at": r.last_seen_at.isoformat() if r.last_seen_at else None}
 
@@ -166,7 +166,8 @@ def item_out(it: InventoryItem, with_asset: bool = True) -> dict:
            "found_department": it.found_department, "found_location": it.found_location,
            "expected_status": it.expected_status, "found_status": it.found_status,
            "scanned_at": it.scanned_at.isoformat() if it.scanned_at else None,
-           "scanned_by": it.scanner.full_name if it.scanner else None, "note": it.note}
+           "scanned_by": it.scanner.full_name if it.scanner else None, "note": it.note,
+           "expected_qty": it.expected_qty, "counted": it.counted, "written_off": it.written_off or 0}
     if with_asset:
         out["asset"] = asset_row(it.asset)
     return out
@@ -355,8 +356,10 @@ class AssetIn(BaseModel):
     specs: dict[str, str] | None = None
     notes: str | None = Field(default=None, max_length=4000)
     session_id: int | None = None          # registered during an inventory count
-    # identical pieces arriving together: each becomes its own asset with its own inventory number and QR
+    # identical pieces arriving together: each becomes its own asset with its own inventory number and QR,
+    # or, with one_label (chairs, desks), one asset that counts them under a single QR
     quantity: int = Field(default=1, ge=1, le=500)
+    one_label: bool = False
 
 
 def _validate(data: dict) -> None:
@@ -371,7 +374,7 @@ def _validate(data: dict) -> None:
 @router.post("/assets")
 def create_asset(body: AssetIn, request: Request, user: User = Depends(require(*WRITE_ROLES)),
                  db: Session = Depends(get_db)):
-    data = {k: clean(v) for k, v in body.model_dump(exclude={"session_id", "quantity"}).items()}
+    data = {k: clean(v) for k, v in body.model_dump(exclude={"session_id", "quantity", "one_label"}).items()}
     _validate(data)
     if not data.get("name") and not data.get("brand_model"):
         raise HTTPException(400, "name_required")
@@ -393,9 +396,10 @@ def create_asset(body: AssetIn, request: Request, user: User = Depends(require(*
     prefix = org_prefix(db, user.org_id)
     unit_id = unit_for_department(db, user.org_id, data.get("department"))
     made = []
-    for _ in range(body.quantity):
+    group = body.one_label and body.quantity > 1
+    for _ in range(1 if group else body.quantity):
         a = Asset(org_id=user.org_id, seq=seq, inv_no=make_inv_no(data["account"], seq, prefix), created_by=user.id,
-                  unit_id=unit_id, **data)
+                  unit_id=unit_id, qty=body.quantity if group else 1, **data)
         db.add(a)
         db.flush()
         event(db, user, a, "created", {"inv_no": a.inv_no}, session.id if session else None)
@@ -403,7 +407,8 @@ def create_asset(body: AssetIn, request: Request, user: User = Depends(require(*
             now = utcnow()
             a.last_seen_at = now
             db.add(InventoryItem(session_id=session.id, asset_id=a.id, result="new", found_department=a.department,
-                                 found_location=a.location, found_status=a.status, scanned_at=now, scanned_by=user.id))
+                                 found_location=a.location, found_status=a.status, scanned_at=now, scanned_by=user.id,
+                                 counted=a.qty if a.qty > 1 else None))
         made.append(a)
         seq += 1
     first = made[0]
@@ -463,6 +468,7 @@ class AssetPatch(BaseModel):
     ext_inv_no: str | None = Field(default=None, max_length=40)
     specs: dict[str, str] | None = None
     notes: str | None = Field(default=None, max_length=4000)
+    qty: int | None = Field(default=None, ge=1, le=100000)
 
 
 @router.patch("/assets/{code}")
@@ -544,6 +550,51 @@ def add_note(code: str, body: NoteIn, user: User = Depends(require(*WRITE_ROLES)
     a = load_asset(db, user, code)
     it = open_item(db, a)
     event(db, user, a, "note", {"text": body.text.strip()}, it.session_id if it else None)
+    db.commit()
+    return asset_full(db, a)
+
+
+class WriteOffIn(BaseModel):
+    qty: int = Field(default=1, ge=1, le=100000)
+    reason: Literal["broken", "lost", "worn", "other"] = "broken"
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/assets/{code}/writeoff")
+def write_off(code: str, body: WriteOffIn, request: Request, user: User = Depends(require(*WRITE_ROLES)),
+              db: Session = Depends(get_db)):
+    """Take pieces off the books (broken, lost), e.g. 2 of 10 chairs found broken at a stock-take.
+
+    Part of a set: the count and the value go down in proportion, the rest stays on the same QR.
+    All of it (or a single thing): the asset becomes written off and keeps its value as it was."""
+    a = load_asset(db, user, code)
+    if a.status == "written_off":
+        raise HTTPException(409, "asset_written_off")
+    have = a.qty or 1
+    if body.qty > have:
+        raise HTTPException(400, "writeoff_too_many")
+    value_out = {}
+    if body.qty < have:
+        share = Decimal(body.qty) / Decimal(have)
+        for f in ("initial_value", "residual_value"):
+            v = getattr(a, f)
+            if v is not None:
+                part = (Decimal(v) * share).quantize(Decimal("0.01"))
+                value_out[f] = str(part)
+                setattr(a, f, Decimal(v) - part)
+        a.qty = have - body.qty
+    else:
+        a.status = "written_off"
+    it = open_item(db, a)
+    if it:
+        it.written_off = (it.written_off or 0) + body.qty
+        if a.status == "written_off":
+            it.found_status = a.status
+    event(db, user, a, "written_off", {"qty": body.qty, "left": 0 if a.status == "written_off" else a.qty,
+                                       "reason": body.reason, "note": clean(body.note), "value": value_out or None,
+                                       "session": it.session.number if it else None}, it.session_id if it else None)
+    audit(db, user, "write_off", "asset", a.id, client_ip(request),
+          {"inv_no": a.inv_no, "qty": body.qty, "of": have, "reason": body.reason})
     db.commit()
     return asset_full(db, a)
 
@@ -652,7 +703,7 @@ def create_session(body: SessionIn, request: Request, user: User = Depends(requi
         raise HTTPException(400, "no_assets_in_scope")
     for a in assets:
         db.add(InventoryItem(session_id=s.id, asset_id=a.id, expected_department=a.department,
-                             expected_location=a.location, expected_status=a.status))
+                             expected_location=a.location, expected_status=a.status, expected_qty=a.qty or 1))
     audit(db, user, "create", "inventory", s.id, client_ip(request),
           {"number": s.number, "department": s.department, "assets": len(assets)})
     db.commit()
@@ -680,7 +731,7 @@ def scan(sid: int, body: ScanIn, user: User = Depends(require(*WRITE_ROLES)), db
     here = clean(body.location)
     if not it:            # belongs to another department (or was added after the session started)
         it = InventoryItem(session_id=s.id, asset_id=a.id, result="pending", expected_department=a.department,
-                           expected_location=a.location, expected_status=a.status)
+                           expected_location=a.location, expected_status=a.status, expected_qty=a.qty or 1)
         db.add(it)
         s.items.append(it)
     if not already:
@@ -706,6 +757,7 @@ class ItemPatch(BaseModel):
     found_department: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=2000)
     apply_location: bool = False        # write the found room / department into the asset card
+    counted: int | None = Field(default=None, ge=0, le=100000)      # pieces counted of a set under one QR
 
 
 @router.post("/inventory/sessions/{sid}/items/{item_id}")
@@ -732,6 +784,14 @@ def update_item(sid: int, item_id: int, body: ItemPatch, user: User = Depends(re
     for k in ("found_location", "found_department", "note"):
         if k in data:
             setattr(it, k, clean(data[k]))
+    if data.get("counted") is not None:
+        it.counted = data["counted"]
+        if it.result == "pending":          # counting it means it was seen
+            it.result = "found"
+            it.scanned_at, it.scanned_by = utcnow(), user.id
+            a.last_seen_at = it.scanned_at
+        event(db, user, a, "counted", {"session": s.number, "counted": it.counted,
+                                       "expected": it.expected_qty or a.qty}, s.id)
     if body.apply_location:
         moved = {}
         for field, val in (("location", it.found_location), ("department", it.found_department)):
@@ -766,6 +826,15 @@ def close_session(sid: int, request: Request, user: User = Depends(require(*WRIT
 # ------------------------------------------------------------------ INV-1 act (Excel)
 
 RESULT_INITIAL_RU = "Взято на учёт (первичная инвентаризация)"
+
+
+def act_result(s: InventorySession, it: InventoryItem, fact: int, book: int) -> str:
+    text = RESULT_INITIAL_RU if s.kind == "initial" and it.result == "new" else RESULT_RU.get(it.result, it.result)
+    if it.result not in ("missing", "pending", "new") and fact < book:
+        text += f"; недостача {book - fact} шт."
+    if it.written_off:
+        text += f"; списано {it.written_off} шт."
+    return text
 RESULT_RU = {"found": "В наличии", "labeled": "В наличии (новая бирка)", "moved": "В наличии, другое место",
              "new": "Выявлено (излишек)", "missing": "Недостача", "pending": "Не проверено"}
 
@@ -801,13 +870,15 @@ def session_act(sid: int, user: User = Depends(asset_reader), db: Session = Depe
     for i, it in enumerate(rows, start=1):
         a = it.asset
         value = a.residual_value if a.residual_value is not None else a.initial_value
-        fact = 0 if it.result in ("missing", "pending") else 1
-        book = 0 if it.result == "new" else 1
+        if value is not None:               # the value of one piece (a set under one QR is valued as a whole)
+            value = value / (a.qty or 1)
+        book = 0 if it.result == "new" else (it.expected_qty or 1)
+        fact = 0 if it.result in ("missing", "pending") else (
+            it.counted if it.counted is not None else (a.qty or 1) if it.result == "new" else book)
         place = " / ".join(x for x in (it.found_department or a.department, it.found_location or a.location) if x)
         title = a.name if not a.brand_model or a.brand_model == a.name else f"{a.name} ({a.brand_model})"
         vals = [i, title, a.inv_no, a.serial, place, a.account, fact, float(value) * fact if value is not None else None,
-                book, float(value) * book if value is not None else None, RESULT_INITIAL_RU if s.kind == "initial" and it.result == "new"
-                else RESULT_RU.get(it.result, it.result)]
+                book, float(value) * book if value is not None else None, act_result(s, it, fact, book)]
         for j, v in enumerate(vals, start=1):
             c = ws.cell(r0 + i, j, v)
             c.border = box
