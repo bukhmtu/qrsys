@@ -165,6 +165,18 @@ export function modal(html, { wide = false, onMount, onClose, sticky = false, gu
   back.addEventListener("mousedown", (e) => { if (e.target === back) userClose(); });
   back.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", userClose));
   const el = back.querySelector(".modal");
+  // every dialog that may be closed gets a × in its corner (kept when the dialog repaints its content), unless it
+  // already has its own close button in a header
+  const addX = () => {
+    if (sticky || el.querySelector(".modal-x, .iconbtn[data-close], .icon-only[data-close]")) return;
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "iconbtn modal-x"; x.title = t("close"); x.setAttribute("aria-label", t("close"));
+    x.innerHTML = icon("x");
+    x.addEventListener("click", userClose);
+    el.prepend(x);
+  };
+  addX();
+  new MutationObserver(addX).observe(el, { childList: true });
   onMount?.(el, close);
   el.querySelector("input, textarea, select")?.focus();
   return { el, close };

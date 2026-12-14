@@ -243,6 +243,7 @@ function renderShell(path) {
     <main class="main">
       <header class="topbar glass">
         <button class="iconbtn menu-btn" id="menu">${icon("menu")}</button>
+        ${path !== "/" ? `<button class="btn sm back-btn" id="goback" title="${esc(t("back"))}">${icon("arrowleft")}<span>${esc(t("back"))}</span></button>` : ""}
         <div class="crumbs" id="crumbs"></div>
         <div class="spacer"></div>
         <label class="search">${icon("search")}<input id="gsearch" placeholder="${esc(t("search"))}" autocomplete="off"></label>
@@ -261,6 +262,8 @@ function renderShell(path) {
   // phone: the menu slides over the page; a tap outside it (on the dimmed page) or Esc closes it
   const side = app.querySelector("#sidebar");
   app.querySelector("#menu").addEventListener("click", () => side.classList.toggle("open"));
+  // back: the previous page of this visit, or the home page when the app was opened right here
+  app.querySelector("#goback")?.addEventListener("click", () => { if (steps > 0) history.back(); else location.hash = "#/"; });
   app.querySelector("#scrim").addEventListener("click", () => side.classList.remove("open"));
   app.querySelectorAll(".nav a").forEach((a) => a.addEventListener("click", () => app.querySelector("#sidebar").classList.remove("open")));
   app.querySelector("#gsearch").addEventListener("keydown", (e) => {
@@ -461,6 +464,8 @@ setInterval(poll, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 window.addEventListener("hashchange", onHashChange);
+let steps = 0;                                                  // pages visited in this tab: "Back" has somewhere to go
+window.addEventListener("hashchange", () => { steps++; });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.getElementById("modal-root")?.children.length) document.getElementById("sidebar")?.classList.remove("open");
 });

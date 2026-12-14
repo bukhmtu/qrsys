@@ -3,8 +3,7 @@ import { setCrumbs } from "../app.js";
 import { t } from "../i18n.js";
 import { KIND_ICON, date, debounce, errText, esc, icon, modal, money, qty, shortMoney, toast } from "../ui.js";
 import { docRow } from "./dashboard.js";
-import { createDoc } from "./documents.js";
-import { showForm } from "./document.js";
+import { newDocDialog, showForm } from "./document.js";
 
 const KINDS = ["station", "warehouse", "department", "facility"];
 
@@ -91,7 +90,7 @@ function unitDialog(u, kind, ctx) {
 
 // A unit's three books, as 1C keeps them: fixed assets (ИНВ-1), low-value items in use (МБП, ИНВ-3) and materials
 // (материальный отчёт). Each opens in its own tab with its total.
-const BOOKS = ["fixed", "mbp", "mat"];
+const BOOKS = ["all", "fixed", "mbp", "mat"];        // "all" shows the three books one under another
 let lastBook = null;
 
 function paintBooks(box, u, asked = null) {
@@ -102,8 +101,9 @@ function paintBooks(box, u, asked = null) {
     mbp: { n: low.length, total: sum(low, "amount") },
     mat: { n: mat.length, total: Number(u.balance_total || 0) },
   };
+  info.all = { n: info.fixed.n + info.mbp.n + info.mat.n, total: info.fixed.total + info.mbp.total + info.mat.total };
   // a book named in the address (?book=) wins, then the one last opened, then the first not empty
-  let tab = BOOKS.includes(asked) ? asked : lastBook && info[lastBook] ? lastBook : BOOKS.find((b) => info[b].n) || "mat";
+  let tab = BOOKS.includes(asked) ? asked : lastBook && info[lastBook] ? lastBook : "all";
   const tables = {
     fixed: () => fixed.length ? `<div class="table-wrap"><table class="t">
       <thead><tr><th class="num">№</th><th>${esc(t("c_name"))}</th><th>${esc(t("bk_year"))}</th><th>${esc(t("bk_inv_1c"))}</th><th>${esc(t("bk_qr"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("bk_value"))}</th></tr></thead>
@@ -127,7 +127,12 @@ function paintBooks(box, u, asked = null) {
       <tfoot><tr><td><b>${esc(t("bk_total"))}</b></td><td colspan="2"></td><td class="num"><b>${qty(sum(mat, "qty"))}</b></td><td></td><td class="num"><b>${money(info.mat.total)}</b></td><td colspan="2"></td></tr></tfoot>
     </table></div>` : `<div class="empty">${esc(t("balance_empty"))}</div>`,
   };
+  tables.all = () => ["fixed", "mbp", "mat"].map((b) => `<div class="book-part">
+      <div class="book-part-head"><h4>${esc(t("bk_" + b))} <span class="muted">· ${info[b].n}</span></h4>
+        <span class="muted">${esc(t("bk_total"))}: <b>${money(info[b].total)}</b> ${esc(t("sum"))}</span></div>
+      ${tables[b]()}</div>`).join("");
   const paint = () => {
+    box.dataset.tab = tab;                   // "New act" makes the act from the book on screen
     box.innerHTML = `
       <div class="card-head" style="flex-wrap:wrap;gap:10px">
         <div class="tabs glass books-tabs">${BOOKS.map((b) => `<button data-b="${b}" class="${tab === b ? "on" : ""}">${esc(t("bk_" + b))} <span class="n">${info[b].n}</span></button>`).join("")}</div>
@@ -174,7 +179,17 @@ async function renderOne(view, id, ctx, book = null) {
   </div>`;
   paintBooks(view.querySelector("#books"), u, book);
   view.querySelector("#editunit")?.addEventListener("click", () => unitDialog(u, u.kind, ctx));
-  view.querySelector("#wo")?.addEventListener("click", () => createDoc("writeoff", u.id));
+  // the act is made from the book on screen; on "all" the book is asked first
+  view.querySelector("#wo")?.addEventListener("click", () => {
+    const tab = view.querySelector("#books").dataset.tab;
+    if (tab !== "all") { newDocDialog("writeoff", { unitId: u.id, book: tab }); return; }
+    modal(`<h2>${esc(t("wo_book_pick"))}</h2><div class="muted">${esc(t("wo_book_hint"))}</div>
+      <div class="book-pick">${["fixed", "mbp", "mat"].map((b) => `<button class="btn" data-pick="${b}">${esc(t("bk_" + b))}</button>`).join("")}</div>`, {
+      onMount: (el, close) => el.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => {
+        close(); newDocDialog("writeoff", { unitId: u.id, book: b.dataset.pick });
+      })),
+    });
+  });
   view.querySelector("#mr")?.addEventListener("click", () => {
     const month = view.querySelector("#mr-month").value;
     if (!/^\d{4}-\d{2}$/.test(month)) { toast(t("e_bad_month"), "err"); return; }

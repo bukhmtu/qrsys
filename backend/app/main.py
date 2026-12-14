@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from . import assets, eimzo, security, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
+from . import assets, books, eimzo, security, fixed_assets, forms, importer, keepawake, live, migrate, orgs, reports, system, users
 from . import stock as ledger
 from . import workflow as wf
 from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
@@ -142,6 +142,7 @@ def doc_summary(d: Document) -> dict:
             "status": d.status, "warehouse": unit_out(d.warehouse), "unit": unit_out(d.unit),
             "counterparty": cp_out(d.counterparty), "amount": money(t["amount"]), "vat": money(t["vat"]),
             "total": money(t["total"]), "lines": t["lines"],
+            "book": books.book_of(d) if d.doc_type == "writeoff" else None,
             "pending_role": step.role if step else None,
             "signed_steps": sum(1 for s in d.steps if s.status == "signed"), "total_steps": len(d.steps)}
 
@@ -156,12 +157,13 @@ def doc_full(db: Session, d: Document, user: User) -> dict:
         if d.doc_type in wf.OUT_TYPES and d.warehouse_id:
             bal = str(wf.balance(db, d.warehouse_id, ln.nomenclature_id)[0])
         elif d.doc_type == "writeoff" and d.unit and d.status not in ("completed", "rejected"):
-            bal = ledger.qs(ledger.held(db, d.unit, ln.nomenclature_id))
+            bal = ledger.qs(books.held(db, d, ln))
         lines.append({"id": ln.id, "line_no": ln.line_no, "nomenclature": nom_out(ln.nomenclature),
                       "qty_requested": str(ln.qty_requested),
                       "qty_actual": None if ln.qty_actual is None else str(ln.qty_actual),
                       "price": money(ln.price), "vat_rate": str(ln.vat_rate), "amount": money(v["amount"]),
-                      "vat": money(v["vat"]), "total": money(v["total"]), "balance": bal, "note": ln.note})
+                      "vat": money(v["vat"]), "total": money(v["total"]), "balance": bal, "note": ln.note,
+                      "asset_id": ln.asset_id, "low_value_id": ln.low_value_id})
     editable = wf.can_edit_header(d, user)
     out.update({
         "operation_type": d.operation_type, "cost_code": d.cost_code, "corr_account": d.corr_account,
@@ -299,7 +301,9 @@ def meta():
                 # an act takes materials off a unit's balance in one of three ways
                 "writeoff": ["Списание", "Перевод на основной баланс", "Перевод в малоценные (МБП)"],
                 "receipt": ["Поступление от поставщика", "Возврат из подразделения", "Оприходование излишков",
-                            "Безвозмездное поступление"]}}
+                            "Безвозмездное поступление"]},
+            # which of them an act of each book allows (materials, fixed assets, МБП)
+            "writeoff_operations": books.OPERATIONS}
 
 
 # ------------------------------------------------------------------ dashboard
@@ -375,12 +379,12 @@ def unit_books(db: Session, u: Unit) -> dict:
     low = db.scalars(select(LowValueItem).where(LowValueItem.org_id == u.org_id, LowValueItem.unit_id == u.id)
                      .order_by(LowValueItem.line_no)).all()
     return {
-        "fixed_assets": [{"inv_no": a.inv_no, "ext_inv_no": a.ext_inv_no, "name": a.name, "category": a.category,
+        "fixed_assets": [{"id": a.id, "inv_no": a.inv_no, "ext_inv_no": a.ext_inv_no, "name": a.name, "category": a.category,
                           "year_in": a.year_in, "qty": a.qty or 1, "account": a.account, "status": a.status,
                           "value": money(a.initial_value) if a.initial_value is not None else None,
                           "responsible": a.responsible, "label_printed": a.label_printed_at is not None}
                          for a in fixed],
-        "low_value": [{"no": x.line_no, "account": x.account, "code": x.code, "name": x.name, "unit_name": x.unit_name,
+        "low_value": [{"id": x.id, "no": x.line_no, "account": x.account, "code": x.code, "name": x.name, "unit_name": x.unit_name,
                        "acquired": x.acquired.isoformat() if x.acquired else None,
                        "price": money(x.price) if x.price is not None else None, "qty": ledger.qs(x.qty),
                        "amount": money(x.amount), "inv_no": x.inv_no, "source": x.source} for x in low],
@@ -495,7 +499,10 @@ def patch_unit(unit_id: int, body: UnitPatch, request: Request, user: User = Dep
 
 @app.get("/api/nomenclature")
 def list_nom(q: str | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    stmt = select(Nomenclature).where(Nomenclature.org_id == user.org_id, Nomenclature.is_active.is_(True))
+    stmt = select(Nomenclature).where(Nomenclature.org_id == user.org_id, Nomenclature.is_active.is_(True),
+                                      # made for acts of the fixed-asset / МБП books, not materials to pick
+                                      or_(Nomenclature.category.is_(None),
+                                          Nomenclature.category.not_in(("fixed_asset", "low_value"))))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Nomenclature.name.ilike(like), Nomenclature.code.ilike(like)))
@@ -616,7 +623,9 @@ def get_document(doc_id: int, user: User = Depends(worker), db: Session = Depend
 
 
 class LineIn(BaseModel):
-    nomenclature_id: int
+    nomenclature_id: int | None = None
+    asset_id: int | None = None                       # an act from the fixed-asset book
+    low_value_id: int | None = None                   # an act from the МБП book
     qty_requested: Decimal = Field(gt=0)
     price: Decimal = Field(ge=0)
     vat_rate: Decimal = Field(default=Decimal(0), ge=0, le=100)
@@ -625,6 +634,7 @@ class LineIn(BaseModel):
 
 class DocIn(BaseModel):
     doc_type: str = Field(pattern="^(receipt|requisition|transfer|writeoff)$")
+    book: str = Field(default="mat", pattern="^(mat|fixed|mbp)$")   # a write-off act: the unit's book it is made from
     number: str | None = None
     doc_date: date | None = None
     warehouse_id: int | None = None
@@ -659,11 +669,10 @@ def _set_lines(db: Session, user: User, doc: Document, lines: list[LineIn]) -> N
     doc.lines.clear()
     db.flush()
     for i, ln in enumerate(lines, start=1):
-        n = db.get(Nomenclature, ln.nomenclature_id)
-        if not n or n.org_id != user.org_id:
-            raise HTTPException(400, "bad_nomenclature")
+        n, asset_id, low_value_id = books.line_source(db, user, doc, ln.nomenclature_id, ln.asset_id, ln.low_value_id)
         doc.lines.append(DocumentLine(line_no=i, nomenclature_id=n.id, qty_requested=ln.qty_requested,
-                                      price=ln.price, vat_rate=ln.vat_rate, note=ln.note))
+                                      price=ln.price, vat_rate=ln.vat_rate, note=ln.note,
+                                      asset_id=asset_id, low_value_id=low_value_id))
 
 
 @app.post("/api/documents")
@@ -673,7 +682,9 @@ def create_document(body: DocIn, request: Request, user: User = Depends(worker),
                "writeoff": ("station_head", "accountant")}
     if user.role not in allowed[body.doc_type]:
         raise HTTPException(403, "forbidden")
-    data = body.model_dump(exclude={"lines"})
+    data = body.model_dump(exclude={"lines", "book"})
+    if body.doc_type == "writeoff":
+        data["extra"] = {"book": body.book}
     if user.role != "accountant":
         for k in wf.ACCOUNTANT_ONLY:
             data[k] = None

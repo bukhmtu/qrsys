@@ -254,18 +254,19 @@ def _check_step(doc: Document, user: User) -> SignatureStep:
 
 def writeoff_short(db: Session, doc: Document) -> list[dict]:
     """Lines of a write-off act asking for more than the unit holds (several lines of one material add up)."""
-    from . import stock
+    from . import books
     if not doc.unit:
         return []
-    need: dict[int, Decimal] = {}
+    need: dict = {}
     for ln in doc.lines:
-        need[ln.nomenclature_id] = need.get(ln.nomenclature_id, Decimal(0)) + Decimal(ln.qty_requested)
+        k = books.key(doc, ln)
+        need[k] = need.get(k, Decimal(0)) + Decimal(ln.qty_requested)
     out = []
     for ln in doc.lines:
-        have = stock.held(db, doc.unit, ln.nomenclature_id)
-        if need[ln.nomenclature_id] > have:
+        have = books.held(db, doc, ln)
+        if need[books.key(doc, ln)] > have:
             out.append({"line": ln.line_no, "name": ln.nomenclature.name,
-                        "need": str(need[ln.nomenclature_id]), "have": str(have)})
+                        "need": str(need[books.key(doc, ln)]), "have": str(have)})
     return out
 
 
@@ -304,8 +305,14 @@ def _check_writeoff(db: Session, doc: Document) -> None:
     if doc.doc_type != "writeoff":
         return
     from . import stock
+    from . import books
     if not doc.unit or stock.is_warehouse(doc.unit):
         raise WorkflowError("writeoff_unit")
+    books.check_operation(doc)
+    if books.book_of(doc) == "fixed":
+        for ln in doc.lines:
+            if Decimal(ln.qty_requested) != Decimal(ln.qty_requested).to_integral_value():
+                raise WorkflowError("qty_whole", {"line": ln.line_no})
     short = writeoff_short(db, doc)
     if short:
         s = short[0]
@@ -368,8 +375,8 @@ def sign(db: Session, doc: Document, user: User, ip: str | None, actual: dict[in
     if doc.doc_type == "transfer" and step.action == "accepted":
         _post_transfer_in(db, doc)
     if doc.doc_type == "writeoff" and step.action == "approved":
-        from . import stock
-        stock.write_off(db, doc)
+        from . import books
+        books.post(db, doc, user)
 
     step.status = "signed"
     step.user_id = user.id

@@ -107,3 +107,45 @@ class InventoryLists(ApiTest):
         other = next(u for u in self.get("/units") if u["kind"] == "station")
         dry = self.send("inv_mbp", self.mbp_file(), False, unit_id=str(other["id"]))
         self.assertEqual(dry["summary"]["unit"], other["name"])
+
+    def test_4_acts_from_a_book(self):
+        """An act made from the fixed-asset or МБП book lists only that book's things and takes them off it."""
+        dep = self.dep["id"]
+        u = self.get(f"/units/{dep}")
+        pc = next(a for a in u["fixed_assets"] if a["ext_inv_no"] == "48232")
+        chair = next(x for x in u["low_value"] if x["name"] == "Стул силва")
+        # a fixed asset of another unit, or a material line, does not go into a fixed-asset act
+        other = next(x for x in self.get("/units") if x["kind"] == "station")
+        self.assertEqual(self.post("/documents", {"doc_type": "writeoff", "book": "fixed", "unit_id": other["id"],
+                                                  "lines": [{"asset_id": pc["id"], "qty_requested": "1", "price": "0"}]},
+                                   status=400)["error"], "bad_asset")
+
+        act = self.post("/documents", {"doc_type": "writeoff", "book": "fixed", "unit_id": dep,
+                                       "operation_type": "Перевод в малоценные (МБП)",
+                                       "lines": [{"asset_id": pc["id"], "qty_requested": "1", "price": "0"}]})
+        self.assertEqual((act["book"], act["lines_detail"][0]["asset_id"], act["lines_detail"][0]["balance"]),
+                         ("fixed", pc["id"], "1"))
+        self.assertEqual(act["lines_detail"][0]["nomenclature"]["code"], "ОС-48232")
+        self.assertEqual(self.sign(act["id"], "material.buxgalter", status=400)["error"], "op_not_for_book")
+        self.patch(f"/documents/{act['id']}", {"operation_type": "Списание"})
+        for who in ("material.buxgalter", "bosh.buxgalter", "rahbar"):
+            done = self.sign(act["id"], who)
+        self.assertEqual(done["status"], "completed")
+        u = self.get(f"/units/{dep}")
+        self.assertNotIn(pc["id"], [a["id"] for a in u["fixed_assets"]])
+        self.assertEqual(self.get(f"/assets/{pc['inv_no']}")["status"], "written_off")
+        self.assertNotIn("ОС-48232", [n["code"] for n in self.get("/nomenclature?q=48232")])
+
+        # two of seven chairs go to the main balance: the МБП row keeps five, a fixed asset of two appears
+        act = self.post("/documents", {"doc_type": "writeoff", "book": "mbp", "unit_id": dep,
+                                       "operation_type": "Перевод на основной баланс",
+                                       "lines": [{"low_value_id": chair["id"], "qty_requested": "2", "price": "0"}]})
+        for who in ("material.buxgalter", "bosh.buxgalter", "rahbar"):
+            self.sign(act["id"], who)
+        u = self.get(f"/units/{dep}")
+        left = next(x for x in u["low_value"] if x["id"] == chair["id"])
+        self.assertEqual((left["qty"], left["amount"]), ("5", "2834821.40"))
+        new = next(a for a in u["fixed_assets"] if a["name"] == "Стул силва")
+        self.assertEqual((new["qty"], new["value"]), (2, "1133928.56"))
+        line = self.get(f"/documents/{act['id']}")["lines_detail"][0]
+        self.assertEqual((line["qty_actual"], line["price"]), ("2.000", "566964.28"))

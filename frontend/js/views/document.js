@@ -24,6 +24,10 @@ const EXPORT = {
 };
 const hasForm = (doc) => !(doc.doc_type === "opening" && !doc.warehouse);
 const isWo = (doc) => doc.doc_type === "writeoff";
+// an act is made from one of the unit's books: materials, fixed assets (QR registry) or low-value items (МБП)
+const bookOf = (doc) => (isWo(doc) && doc.book) || "mat";
+const lineBody = (l) => ({ nomenclature_id: l.nomenclature.id ?? null, asset_id: l.asset_id ?? null, low_value_id: l.low_value_id ?? null,
+  qty_requested: l.qty_requested, price: l.price, vat_rate: l.vat_rate });
 const isOut = (doc) => doc.doc_type === "requisition" || doc.doc_type === "transfer";   // stock leaves the warehouse
 const fieldLabel = (doc, f) => {
   if (doc.doc_type === "transfer" && (f === "warehouse_id" || f === "unit_id")) return t("f_" + f + "_transfer");
@@ -70,7 +74,7 @@ export async function render(view, { id }, ctx) {
     if (draftLines && !draftLines.length) { toast(t("lines_need"), "err"); return false; }
     if (draftLines?.some((l) => !(Number(l.qty_requested) > 0))) { toast(t("lines_qty"), "err"); return false; }
     const body = { ...dirty };
-    if (draftLines) body.lines = draftLines.map((l) => ({ nomenclature_id: l.nomenclature.id, qty_requested: l.qty_requested, price: l.price, vat_rate: l.vat_rate }));
+    if (draftLines) body.lines = draftLines.map(lineBody);
     if (!Object.keys(body).length) return true;
     try {
       await reload(await api(`/documents/${id}`, { method: "PATCH", body }));
@@ -121,9 +125,9 @@ export async function render(view, { id }, ctx) {
       paint();
       view.querySelector("#save")?.removeAttribute("disabled");
     }));
-    view.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => (isWo(doc) && !(dirty.unit_id ?? doc.unit?.id) ? toast(t("wo_pick_unit"), "err") : pickMaterial({ ...doc, unit: doc.unit || (dirty.unit_id ? { id: dirty.unit_id } : null) }, (nom, q, price) => {
+    view.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => (isWo(doc) && !(dirty.unit_id ?? doc.unit?.id) ? toast(t("wo_pick_unit"), "err") : pickMaterial({ ...doc, unit: doc.unit || (dirty.unit_id ? { id: dirty.unit_id } : null) }, (nom, q, price, balance, ref) => {
       ensureDraft();
-      draftLines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: doc.doc_type === "receipt" ? "12" : "0" });
+      draftLines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: doc.doc_type === "receipt" ? "12" : "0", ...ref });
       paint();
       view.querySelector("#save")?.removeAttribute("disabled");
     }))));
@@ -304,6 +308,7 @@ function fieldsBlock(doc, refs) {
 function linesBlock(doc, draftLines) {
   const isReq = isOut(doc) || isWo(doc);       // no VAT; a balance column (warehouse, or the unit for an act)
   const wo = isWo(doc);
+  const matBook = bookOf(doc) === "mat";
   const lines = draftLines || doc.lines_detail;
   const editLines = doc.permissions.edit_lines;
   const showActual = doc.lines_detail.some((l) => l.qty_actual !== null);
@@ -330,12 +335,12 @@ function linesBlock(doc, draftLines) {
   const empty = editLines
     ? `<tr><td colspan="11" class="lines-empty"><div>${esc(t("lines_need"))}</div>
         <div class="lines-empty-btns"><button class="btn primary add-line-big" data-add-line>${icon("plus")}${esc(t("add_line"))}</button>
-          <button class="btn add-line-big" data-import-lines>${icon("upload")}${esc(t("rec_upload"))}</button></div>
-        <a href="#" class="lines-tpl" data-lines-template>${esc(t("imp_lines_template"))}</a></td></tr>`
+          ${matBook ? `<button class="btn add-line-big" data-import-lines>${icon("upload")}${esc(t("rec_upload"))}</button>` : ""}</div>
+        ${matBook ? `<a href="#" class="lines-tpl" data-lines-template>${esc(t("imp_lines_template"))}</a>` : ""}</td></tr>`
     : `<tr><td colspan="11" class="empty">${esc(t("nothing_here"))}</td></tr>`;
   return `<div class="card glass lines-card">
-        <div class="card-head"><h3>${esc(t("materials"))} (${lines.length})</h3>
-          ${editLines ? `<div class="lines-btns"><button class="btn" data-import-lines title="${esc(t("imp_lines_hint"))}">${icon("upload")}${esc(t("rec_upload"))}</button>
+        <div class="card-head"><h3>${esc(t(wo ? "bk_" + bookOf(doc) : "materials"))} (${lines.length})</h3>
+          ${editLines ? `<div class="lines-btns">${matBook ? `<button class="btn" data-import-lines title="${esc(t("imp_lines_hint"))}">${icon("upload")}${esc(t("rec_upload"))}</button>` : ""}
             <button class="btn primary add-line" data-add-line>${icon("plus")}${esc(t("add_line"))}</button></div>` : ""}</div>
         <div class="table-wrap">
           <table class="t lines">
@@ -441,7 +446,8 @@ function inputFor(f, doc, refs) {
     return `<select class="input" data-field="${f}"><option value="">${esc(t("choose"))}</option>${refs.cps.map((c) => `<option value="${c.id}" ${c.id === doc.counterparty?.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`;
   }
   if (f === "operation_type") {
-    const opts = [...new Set([...(session.meta.operation_types[doc.doc_type] || []), ...(v ? [v] : [])])];
+    const allowed = isWo(doc) ? session.meta.writeoff_operations?.[bookOf(doc)] : null;
+    const opts = [...new Set([...(allowed || session.meta.operation_types[doc.doc_type] || []), ...(v ? [v] : [])])];
     return `<select class="input" data-field="${f}"><option value="">${esc(t("choose"))}</option>${opts.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   }
   if (f === "notes") return `<input class="input" data-field="${f}" value="${esc(v)}">`;
@@ -639,7 +645,61 @@ function rejectDialog(doc, reload) {
   });
 }
 
+// An act of the fixed-asset or МБП book lists only that book of its unit: the line takes off that very asset / row.
+function pickBookItem(doc, onPick) {
+  const fixed = bookOf(doc) === "fixed";
+  modal(`
+    <h2>${esc(t(fixed ? "pick_fixed" : "pick_mbp"))}</h2>
+    <label class="search" style="margin-top:12px">${icon("search")}<input id="pq" placeholder="${esc(t("search"))}"></label>
+    <div class="picker-list" id="plist"><div class="spin"></div></div>
+    <div class="sep"></div>
+    <div class="grid g-3" style="align-items:end">
+      <div class="field"><label>${esc(t("qty"))}</label><input class="input" id="pqty" value="1"></div>
+      <div class="field"><label>${esc(t("price"))}</label><input class="input" id="pprice" value="0" readonly></div>
+      <button class="btn primary" id="padd" disabled>${icon("plus")}${esc(t("add"))}</button>
+    </div>`, {
+    wide: true,
+    onMount: async (el, close) => {
+      let u;
+      try { u = await api(`/units/${doc.unit.id}`); } catch (e) { toast(errText(e), "err"); close(); return; }
+      const items = fixed
+        ? (u.fixed_assets || []).map((x) => ({ ref: { asset_id: x.id }, have: x.qty, sub: x.inv_no,
+          price: x.value ? (Number(x.value) / x.qty).toFixed(2) : "0",
+          nom: { id: null, name: x.name, code: x.ext_inv_no || x.inv_no, unit_name: "шт", account: x.account } }))
+        : (u.low_value || []).map((x) => ({ ref: { low_value_id: x.id }, have: Number(x.qty), sub: x.acquired ? date(x.acquired) : "",
+          price: x.price ?? (Number(x.qty) ? (Number(x.amount) / Number(x.qty)).toFixed(2) : "0"),
+          nom: { id: null, name: x.name, code: x.code || "", unit_name: x.unit_name || "", account: x.account } }));
+      let chosen = null;
+      const load = (q = "") => {
+        const ql = q.toLowerCase();
+        const list = items.filter((x) => !ql || [x.nom.name, x.nom.code, x.sub].some((v) => (v || "").toLowerCase().includes(ql)));
+        el.querySelector("#plist").innerHTML = list.length ? `<table class="t"><tbody>${list.map((x) => `
+          <tr class="click" data-i="${items.indexOf(x)}"><td>${esc(x.nom.name)}</td><td class="code">${esc(x.nom.code || "—")}</td>
+          <td class="code">${esc(x.sub || "")}</td><td>${esc(x.nom.unit_name)}</td><td class="num">${qty(x.have)}</td></tr>`).join("")}</tbody></table>`
+          : `<div class="empty">${esc(t(fixed ? "bk_fixed_empty" : "bk_mbp_empty"))}</div>`;
+        el.querySelectorAll("tr[data-i]").forEach((tr) => tr.addEventListener("click", () => {
+          el.querySelectorAll("tr[data-i]").forEach((r) => r.style.background = "");
+          tr.style.background = "color-mix(in srgb, var(--accent) 14%, transparent)";
+          chosen = items[+tr.dataset.i];
+          el.querySelector("#pprice").value = chosen.price;
+          el.querySelector("#pqty").value = fixed ? String(chosen.have) : "1";
+          el.querySelector("#padd").removeAttribute("disabled");
+        }));
+      };
+      el.querySelector("#pq").addEventListener("input", debounce((e) => load(e.target.value)));
+      el.querySelector("#padd").addEventListener("click", () => {
+        const q = el.querySelector("#pqty").value.replace(",", ".").trim();
+        if (!(Number(q) > 0) || Number(q) > chosen.have || (fixed && !Number.isInteger(Number(q)))) { toast(t("wo_qty_bad"), "err"); return; }
+        onPick(chosen.nom, q, chosen.price, chosen.have, chosen.ref);
+        close();
+      });
+      load();
+    },
+  });
+}
+
 function pickMaterial(doc, onPick) {
+  if (isWo(doc) && bookOf(doc) !== "mat") { pickBookItem(doc, onPick); return; }
   modal(`
     <h2>${esc(t("pick_material"))}</h2>
     <label class="search" style="margin-top:12px">${icon("search")}<input id="pq" placeholder="${esc(t("search"))}"></label>
@@ -698,7 +758,7 @@ function pickMaterial(doc, onPick) {
 // drafts. Closing the dialog (Esc, a click outside, Cancel) after filling something asks whether to save it.
 const STATION_TYPES = new Set(["requisition", "writeoff"]);
 
-export async function newDocDialog(type, { unitId = null, file = null } = {}) {
+export async function newDocDialog(type, { unitId = null, file = null, book = "mat" } = {}) {
   const u = session.user;
   let units, cps;
   try { [units, cps] = await Promise.all([cached("/units"), type === "receipt" ? cached("/counterparties") : []]); }
@@ -718,7 +778,7 @@ export async function newDocDialog(type, { unitId = null, file = null } = {}) {
   const locked = ownUnit ? ["unit_id"] : [];               // a station head writes only for the own station
 
   const pseudo = () => {
-    const d = { doc_type: type, status: "draft", steps, lines_detail: [], checks: [], pending_step: null,
+    const d = { doc_type: type, book: type === "writeoff" ? book : null, status: "draft", steps, lines_detail: [], checks: [], pending_step: null,
       permissions: { edit_fields: FIELDS[type].filter((f) => !locked.includes(f)), edit_lines: true } };
     for (const f of FIELDS[type]) d[f] = vals[f] ?? null;
     d.warehouse = byId(vals.warehouse_id);
@@ -735,7 +795,8 @@ export async function newDocDialog(type, { unitId = null, file = null } = {}) {
       return false;
     }
     if (lines.some((l) => !(Number(l.qty_requested) > 0))) { toast(t("lines_qty"), "err"); return false; }
-    const body = { doc_type: type, lines: lines.map((l) => ({ nomenclature_id: l.nomenclature.id, qty_requested: l.qty_requested, price: l.price, vat_rate: l.vat_rate })) };
+    const body = { doc_type: type, lines: lines.map(lineBody) };
+    if (type === "writeoff") body.book = book;
     for (const [k, v] of Object.entries(vals)) if (v !== null && v !== "") body[k] = v;
     const btn = m.el.querySelector("#nd-save");
     btn.disabled = true;
@@ -751,7 +812,7 @@ export async function newDocDialog(type, { unitId = null, file = null } = {}) {
 
   const body = () => `
     <div class="nd-head">
-      <div><div class="muted">${esc(t(type + "_form"))}</div><h2>${esc(t(NEW_TITLE[type] || type))}</h2></div>
+      <div><div class="muted">${esc(t(type + "_form"))}</div><h2>${esc(t(NEW_TITLE[type] || type))}${type === "writeoff" ? ` · ${esc(t("bk_" + book))}` : ""}</h2></div>
       <button class="iconbtn" data-close title="${esc(t("close"))}">${icon("x")}</button>
     </div>
     <div class="nd-body">${fieldsBlock(pseudo(), refs)}${linesBlock(pseudo(), lines)}</div>
@@ -797,8 +858,8 @@ export async function newDocDialog(type, { unitId = null, file = null } = {}) {
     el.querySelectorAll("[data-lines-template]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); linesTemplate(); }));
     el.querySelectorAll("[data-add-line]").forEach((b) => b.addEventListener("click", () => {
       if (type === "writeoff" && !vals.unit_id) { toast(t("wo_pick_unit"), "err"); return; }
-      pickMaterial(pseudo(), (nom, q, price, balance) => {
-        lines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: type === "receipt" ? "12" : "0", qty_actual: null, balance });
+      pickMaterial(pseudo(), (nom, q, price, balance, ref) => {
+        lines.push({ nomenclature: nom, qty_requested: q, price, vat_rate: type === "receipt" ? "12" : "0", qty_actual: null, balance, ...ref });
         touched = true;
         paint();
       });

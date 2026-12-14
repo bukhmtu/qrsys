@@ -110,6 +110,9 @@ class MaterialBalance(ApiTest):
         self.assertEqual(self.station_lots(), [("1", "130.00", "130.00")])   # FIFO: the 100-lot went first
         line = self.get(f"/documents/{did}")["lines_detail"][0]
         self.assertEqual((line["qty_actual"], line["price"]), ("11.000", "102.73"))  # (1000 + 130) / 11
+        # "to МБП": the materials join the station's list of low-value items
+        low = self.get(f"/units/{self.station['id']}")["low_value"]
+        self.assertEqual([(x["code"], x["qty"], x["amount"]) for x in low], [(self.nom["code"], "11", "1130.00")])
         # printed act
         r = self.c.get(f"/api/documents/{did}/form.html", headers=auth("nurbulok"))
         self.assertEqual(r.status_code, 200)

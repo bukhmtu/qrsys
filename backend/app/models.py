@@ -169,6 +169,9 @@ class DocumentLine(Base):
     price: Mapped[Decimal] = mapped_column(Money)
     vat_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)
     note: Mapped[str | None] = mapped_column(String(300))
+    # an act made from the fixed-asset or МБП book: the asset / МБП row the line takes off (see books.py)
+    asset_id: Mapped[int | None] = mapped_column(Integer)
+    low_value_id: Mapped[int | None] = mapped_column(Integer)
     document: Mapped[Document] = relationship(back_populates="lines")
     nomenclature: Mapped[Nomenclature] = relationship()
 
