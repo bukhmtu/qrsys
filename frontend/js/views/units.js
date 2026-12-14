@@ -9,7 +9,7 @@ import { showForm } from "./document.js";
 const KINDS = ["station", "warehouse", "department", "facility"];
 
 export async function render(view, { id, query }, ctx) {
-  if (id) return renderOne(view, id, ctx);
+  if (id) return renderOne(view, id, ctx, query.book);
   const all = await api("/units");
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("units")]);
@@ -94,7 +94,7 @@ function unitDialog(u, kind, ctx) {
 const BOOKS = ["fixed", "mbp", "mat"];
 let lastBook = null;
 
-function paintBooks(box, u) {
+function paintBooks(box, u, asked = null) {
   const sum = (list, k) => list.reduce((a, x) => a + Number(x[k] || 0), 0);
   const fixed = u.fixed_assets || [], low = u.low_value || [], mat = u.balance || [];
   const info = {
@@ -102,7 +102,8 @@ function paintBooks(box, u) {
     mbp: { n: low.length, total: sum(low, "amount") },
     mat: { n: mat.length, total: Number(u.balance_total || 0) },
   };
-  let tab = lastBook && info[lastBook] ? lastBook : BOOKS.find((b) => info[b].n) || "mat";
+  // a book named in the address (the "My materials" menu) wins, then the one last opened, then the first not empty
+  let tab = BOOKS.includes(asked) ? asked : lastBook && info[lastBook] ? lastBook : BOOKS.find((b) => info[b].n) || "mat";
   const tables = {
     fixed: () => fixed.length ? `<div class="table-wrap"><table class="t">
       <thead><tr><th class="num">№</th><th>${esc(t("c_name"))}</th><th>${esc(t("bk_year"))}</th><th>${esc(t("bk_inv_1c"))}</th><th>${esc(t("bk_qr"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("bk_value"))}</th></tr></thead>
@@ -133,13 +134,17 @@ function paintBooks(box, u) {
         <span class="muted" style="margin-left:auto">${esc(t("bk_total"))}: <b>${money(info[tab].total)}</b> ${esc(t("sum"))}</span>
       </div>
       ${tables[tab]()}`;
-    box.querySelectorAll("[data-b]").forEach((b) => b.addEventListener("click", () => { tab = lastBook = b.dataset.b; paint(); }));
+    box.querySelectorAll("[data-b]").forEach((b) => b.addEventListener("click", () => {
+      tab = lastBook = b.dataset.b;
+      if (asked) { location.hash = `#/units/${u.id}?book=${tab}`; return; }   // keep the "My materials" menu in step
+      paint();
+    }));
     box.querySelectorAll("tr[data-inv]").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/a/${tr.dataset.inv}`; }));
   };
   paint();
 }
 
-async function renderOne(view, id, ctx) {
+async function renderOne(view, id, ctx, book = null) {
   const u = await api(`/units/${id}`);
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("units"), u.short_name]);
@@ -168,7 +173,7 @@ async function renderOne(view, id, ctx) {
       </div>
     </div>
   </div>`;
-  paintBooks(view.querySelector("#books"), u);
+  paintBooks(view.querySelector("#books"), u, book);
   view.querySelector("#editunit")?.addEventListener("click", () => unitDialog(u, u.kind, ctx));
   view.querySelector("#wo")?.addEventListener("click", () => createDoc("writeoff", u.id));
   view.querySelector("#mr")?.addEventListener("click", () => {

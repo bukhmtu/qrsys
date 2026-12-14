@@ -78,7 +78,7 @@ async function renderHome(view, { query }, ctx) {
       <div class="filters">
         <label class="search">${icon("search")}<input id="q" value="${esc(st.q)}" placeholder="${esc(t("search"))}" autocomplete="off"></label>
         <select class="input" id="fcat"><option value="">${esc(t("inv_category_all"))}</option>${Object.keys(meta.categories).filter((c) => meta.counts[c]).map((c) => `<option value="${c}" ${st.category === c ? "selected" : ""}>${esc(t("cat_" + c))} · ${meta.counts[c]}</option>`).join("")}</select>
-        <select class="input" id="fdep"><option value="">${esc(t("inv_department_all"))}</option>${meta.departments.map((d) => `<option ${st.department === d ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+        ${meta.departments.length > 1 && session.user.role !== "station_head" ? `<select class="input" id="fdep"><option value="">${esc(t("inv_department_all"))}</option>${meta.departments.map((d) => `<option ${st.department === d ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>` : ""}
         <select class="input" id="fst"><option value="">${esc(t("inv_status_all"))}</option>${meta.statuses.map((s) => `<option value="${s}" ${st.status === s ? "selected" : ""}>${esc(t("as_" + s))}</option>`).join("")}</select>
         <label class="toggle"><input type="checkbox" id="funl" ${st.unlabeled ? "checked" : ""}>${esc(t("inv_unlabeled"))}</label>
       </div>
@@ -136,7 +136,7 @@ async function renderHome(view, { query }, ctx) {
       paintRows();
     });
     pane.querySelector("#q").addEventListener("input", debounce((e) => { st.q = e.target.value.trim(); st.shown = PAGE; paintRows(); }, 150));
-    const onSel = (id, key) => pane.querySelector(id).addEventListener("change", (e) => { st[key] = e.target.type === "checkbox" ? e.target.checked : e.target.value; st.shown = PAGE; paintRows(); });
+    const onSel = (id, key) => pane.querySelector(id)?.addEventListener("change", (e) => { st[key] = e.target.type === "checkbox" ? e.target.checked : e.target.value; st.shown = PAGE; paintRows(); });
     onSel("#fcat", "category"); onSel("#fdep", "department"); onSel("#fst", "status"); onSel("#funl", "unlabeled");
     pane.querySelector("#print")?.addEventListener("click", () => {
       const list = assets.filter((a) => st.sel.has(a.inv_no));
