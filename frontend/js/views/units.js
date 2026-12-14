@@ -102,7 +102,7 @@ function paintBooks(box, u, asked = null) {
     mbp: { n: low.length, total: sum(low, "amount") },
     mat: { n: mat.length, total: Number(u.balance_total || 0) },
   };
-  // a book named in the address (the "My materials" menu) wins, then the one last opened, then the first not empty
+  // a book named in the address (?book=) wins, then the one last opened, then the first not empty
   let tab = BOOKS.includes(asked) ? asked : lastBook && info[lastBook] ? lastBook : BOOKS.find((b) => info[b].n) || "mat";
   const tables = {
     fixed: () => fixed.length ? `<div class="table-wrap"><table class="t">
@@ -136,7 +136,6 @@ function paintBooks(box, u, asked = null) {
       ${tables[tab]()}`;
     box.querySelectorAll("[data-b]").forEach((b) => b.addEventListener("click", () => {
       tab = lastBook = b.dataset.b;
-      if (asked) { location.hash = `#/units/${u.id}?book=${tab}`; return; }   // keep the "My materials" menu in step
       paint();
     }));
     box.querySelectorAll("tr[data-inv]").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/a/${tr.dataset.inv}`; }));

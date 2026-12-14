@@ -193,7 +193,6 @@ function renderShell(path) {
   const seesStock = office || r === "storekeeper";
   const station = r === "station_head";
   const tab = new URLSearchParams(location.hash.split("?")[1] || "").get("tab");
-  const book = new URLSearchParams(location.hash.split("?")[1] || "").get("book");
   app.innerHTML = `
   <div class="shell">
     <aside class="sidebar glass" id="sidebar">
@@ -222,11 +221,9 @@ function renderShell(path) {
         ${station || office ? navItem("/docs/writeoff", "trash", t("writeoffs"), is("/docs/writeoff")) : ""}
         ${office ? navItem("/docs/invoice", "receipt", t("invoices"), is("/docs/invoice")) : ""}
         ${seesStock ? navItem("/stock", "box", t("stock"), is("/stock")) : ""}
+        ${station && u.unit ? navItem(`/units/${u.unit.id}`, "box", t("my_materials"), is(`/units/${u.unit.id}`)) : ""}
         ${navItem("/inventory", "qr", t("inventory"), is("/inventory") || is("/a/") || is("/scan"))}
         ${reportsView.canSeeReports(r) ? navItem("/reports", "chart", t("reports"), is("/reports")) : ""}
-        ${station && u.unit ? `<div class="nav-label">${esc(t("my_materials"))}</div>
-        ${[["fixed", "building"], ["mbp", "list"], ["mat", "box"]].map(([b, ico], i) => navItem(`/units/${u.unit.id}?book=${b}`, ico, t("bk_" + b),
-          is(`/units/${u.unit.id}`) && (book === b || (!book && i === 0)))).join("")}` : ""}
         ${!station ? `<div class="nav-label">${esc(t("nav_ref"))}</div>
         ${navItem("/units", "train", t("units"), is("/units"))}
         ${navItem("/nomenclature", "list", t("nomenclature"), is("/nomenclature"))}
