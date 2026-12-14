@@ -24,7 +24,7 @@ from .config import APP_NAME, CORS_ORIGINS, FRONTEND_DIR
 from .db import DB_STATS, Base, SessionLocal, engine, get_db
 from .fastjson import FastRoute
 from .models import (AuditLog, Counterparty, Document, DocumentLine, Nomenclature, Organization, StockMove, Unit,
-                     User, Asset)
+                     User, Asset, LowValueItem)
 from .deps import STOCK_ROLES, audit, client_ip, current_user, require, sort_key, unit_scope, worker
 from .security import create_token, read_token, verify_password
 from .seed import ensure_role_accounts, seed
@@ -355,15 +355,36 @@ def get_unit(unit_id: int, user: User = Depends(current_user), db: Session = Dep
     if not u or u.org_id != user.org_id or ((scope := unit_scope(user)) and scope != u.id):
         raise HTTPException(404, "not_found")
     if user.role == "admin":                          # reference data only, no materials or documents
-        return {**unit_out(u), "balance": [], "balance_total": "0.00", "documents": []}
+        return {**unit_out(u), "balance": [], "balance_total": "0.00", "documents": [], "fixed_assets": [],
+                "low_value": []}
     rows = ledger.balance_rows(db, u) if can_see_balance(u, user) else []
+    books = unit_books(db, u) if can_see_balance(u, user) else {"fixed_assets": [], "low_value": []}
     docs = [d for d in db.scalars(scoped(select(Document), user).where(
         or_(Document.unit_id == u.id, Document.warehouse_id == u.id)).options(
         *SUMMARY_LOAD).order_by(Document.doc_date.desc())).all()
         if wf.visible(d, user)]
     return {**unit_out(u), "balance": [balance_out(r) for r in rows],
             "balance_total": money(sum((r["amount"] for r in rows), Decimal(0))),
-            "documents": [doc_summary(d) for d in docs]}
+            "documents": [doc_summary(d) for d in docs], **books}
+
+
+def unit_books(db: Session, u: Unit) -> dict:
+    """The unit's other two books beside its materials: fixed assets (the QR registry) and low-value items (МБП)."""
+    fixed = db.scalars(select(Asset).where(Asset.org_id == u.org_id, Asset.unit_id == u.id,
+                                           Asset.status != "written_off").order_by(Asset.seq)).all()
+    low = db.scalars(select(LowValueItem).where(LowValueItem.org_id == u.org_id, LowValueItem.unit_id == u.id)
+                     .order_by(LowValueItem.line_no)).all()
+    return {
+        "fixed_assets": [{"inv_no": a.inv_no, "ext_inv_no": a.ext_inv_no, "name": a.name, "category": a.category,
+                          "year_in": a.year_in, "qty": a.qty or 1, "account": a.account, "status": a.status,
+                          "value": money(a.initial_value) if a.initial_value is not None else None,
+                          "responsible": a.responsible, "label_printed": a.label_printed_at is not None}
+                         for a in fixed],
+        "low_value": [{"no": x.line_no, "account": x.account, "code": x.code, "name": x.name, "unit_name": x.unit_name,
+                       "acquired": x.acquired.isoformat() if x.acquired else None,
+                       "price": money(x.price) if x.price is not None else None, "qty": ledger.qs(x.qty),
+                       "amount": money(x.amount), "inv_no": x.inv_no, "source": x.source} for x in low],
+    }
 
 
 def can_see_balance(u: Unit, user: User) -> bool:
@@ -946,6 +967,8 @@ IMPORT_ROLES = {
     "requisition": ("accountant",),
     "receipt": ("accountant",),
     "material_report": ("chief_accountant", "accountant"),
+    "inv_os": ("chief_accountant", "accountant"),
+    "inv_mbp": ("chief_accountant", "accountant"),
     "assets": ("chief_accountant", "accountant", "storekeeper"),
 }
 MAX_UPLOAD = 10 * 1024 * 1024
@@ -1006,6 +1029,7 @@ async def import_lines(file: UploadFile = File(...), doc_type: str = Form(...), 
 @app.post("/api/import/{kind}")
 async def import_file(kind: str, request: Request, file: UploadFile = File(...), commit: bool = Form(False),
                       warehouse_id: int | None = Form(None), on_date: date | None = Form(None),
+                      unit_id: int | None = Form(None),
                       user: User = Depends(current_user), db: Session = Depends(get_db)):
     if kind not in IMPORT_ROLES:
         raise HTTPException(404, "unknown_kind")
@@ -1015,7 +1039,7 @@ async def import_file(kind: str, request: Request, file: UploadFile = File(...),
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "file_too_large")
     try:
-        res = importer.run_import(db, user, kind, file.filename or "", data, commit, warehouse_id, on_date)
+        res = importer.run_import(db, user, kind, file.filename or "", data, commit, warehouse_id, on_date, unit_id)
     except (importer.ImportError_, HTTPException):
         db.rollback()
         raise

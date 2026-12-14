@@ -75,6 +75,22 @@ def make_inv_no(account: str, seq: int, prefix: str = ASSET_PREFIX) -> str:
     return f"{prefix}-{account}-{seq:06d}"
 
 
+# words in a fixed asset's name (as 1C writes it, Russian or Uzbek) -> category; the first that fits wins
+# ("Компьютер ... + Монитор 22" is a computer: the computer words come before the monitor ones)
+NAME_CATEGORY = [(("ноутбук", "noutbuk", "laptop"), "laptop"), (("моноблок", "monoblok"), "monoblock"),
+                 (("компьютер", "компютер", "kompyuter", "тизим блок", "сервер", "server", "системный блок"), "computer"),
+                 (("мфу", "принтер", "printer", "сканер", "копир"), "printer"), (("монитор", "monitor"), "monitor"),
+                 (("ибп", "бесперебой", "ups"), "ups"), (("телефон", "telefon"), "phone"),
+                 (("коммутатор", "свитч", "switch", "модем", "маршрутиз", "router", "шасси", "контроллер", "rack",
+                   "шкаф-19", "сетев"), "network"),
+                 (("стол", "стул", "кресло", "шкаф", "stol", "stul"), "furniture")]
+
+
+def guess_category(name: str) -> str:
+    low = (name or "").lower()
+    return next((cat for words, cat in NAME_CATEGORY if any(w in low for w in words)), "other")
+
+
 def next_seq(db: Session, org_id: int) -> int:
     return (db.scalar(select(func.max(Asset.seq)).where(Asset.org_id == org_id)) or 0) + 1
 

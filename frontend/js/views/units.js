@@ -89,6 +89,56 @@ function unitDialog(u, kind, ctx) {
   });
 }
 
+// A unit's three books, as 1C keeps them: fixed assets (ИНВ-1), low-value items in use (МБП, ИНВ-3) and materials
+// (материальный отчёт). Each opens in its own tab with its total.
+const BOOKS = ["fixed", "mbp", "mat"];
+let lastBook = null;
+
+function paintBooks(box, u) {
+  const sum = (list, k) => list.reduce((a, x) => a + Number(x[k] || 0), 0);
+  const fixed = u.fixed_assets || [], low = u.low_value || [], mat = u.balance || [];
+  const info = {
+    fixed: { n: fixed.length, total: sum(fixed, "value") },
+    mbp: { n: low.length, total: sum(low, "amount") },
+    mat: { n: mat.length, total: Number(u.balance_total || 0) },
+  };
+  let tab = lastBook && info[lastBook] ? lastBook : BOOKS.find((b) => info[b].n) || "mat";
+  const tables = {
+    fixed: () => fixed.length ? `<div class="table-wrap"><table class="t">
+      <thead><tr><th class="num">№</th><th>${esc(t("c_name"))}</th><th>${esc(t("bk_year"))}</th><th>${esc(t("bk_inv_1c"))}</th><th>${esc(t("bk_qr"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("bk_value"))}</th></tr></thead>
+      <tbody>${fixed.map((a, i) => `<tr class="click" data-inv="${esc(a.inv_no)}"><td class="num">${i + 1}</td><td>${esc(a.name)}<div class="muted">${esc(t("cat_" + a.category))} · ${esc(a.account)}</div></td>
+        <td>${esc(a.year_in || "—")}</td><td class="code">${esc(a.ext_inv_no || "—")}</td>
+        <td class="code">${esc(a.inv_no)}${a.label_printed ? "" : ` <span class="badge st-draft">${esc(t("bk_no_label"))}</span>`}</td>
+        <td class="num">${a.qty}</td><td class="num">${a.value != null ? money(a.value) : "—"}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td></td><td><b>${esc(t("bk_total"))}</b></td><td colspan="3"></td><td class="num"><b>${sum(fixed, "qty")}</b></td><td class="num"><b>${money(info.fixed.total)}</b></td></tr></tfoot>
+    </table></div>` : `<div class="empty">${esc(t("bk_fixed_empty"))}</div>`,
+    mbp: () => low.length ? `<div class="table-wrap"><table class="t">
+      <thead><tr><th class="num">№</th><th>${esc(t("c_account"))}</th><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th>${esc(t("bk_acquired"))}</th><th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_sum"))}</th></tr></thead>
+      <tbody>${low.map((x) => `<tr><td class="num">${x.no}</td><td class="code">${esc(x.account)}</td><td>${esc(x.name)}</td><td class="code">${esc(x.code || "—")}</td><td>${esc(x.unit_name || "—")}</td>
+        <td>${esc(x.acquired ? date(x.acquired) : "—")}</td><td class="num">${x.price != null ? money(x.price) : "—"}</td><td class="num">${qty(x.qty)}</td><td class="num">${money(x.amount)}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td></td><td></td><td><b>${esc(t("bk_total"))}</b></td><td colspan="4"></td><td class="num"><b>${qty(sum(low, "qty"))}</b></td><td class="num"><b>${money(info.mbp.total)}</b></td></tr></tfoot>
+    </table></div>${low[0]?.source ? `<div class="muted" style="margin-top:8px">${esc(t("bk_source"))}: ${esc(low[0].source)}</div>` : ""}` : `<div class="empty">${esc(t("bk_mbp_empty"))}</div>`,
+    mat: () => mat.length ? `<div class="table-wrap"><table class="t">
+      <thead><tr><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_sum"))}</th><th>${esc(t("supplier"))}</th><th>${esc(t("c_received"))}</th></tr></thead>
+      <tbody>${mat.map((r) => `<tr><td>${esc(r.nomenclature.name)}</td><td class="code">${esc(r.nomenclature.code)}</td><td>${esc(r.nomenclature.unit_name)}</td>
+        <td class="num">${qty(r.qty)}</td><td class="num">${money(r.price)}</td><td class="num">${money(r.amount)}</td>
+        <td>${esc(r.batch?.supplier || "—")}</td><td>${esc(r.batch?.received_date ? date(r.batch.received_date) : "—")}</td></tr>`).join("")}</tbody>
+      <tfoot><tr><td><b>${esc(t("bk_total"))}</b></td><td colspan="2"></td><td class="num"><b>${qty(sum(mat, "qty"))}</b></td><td></td><td class="num"><b>${money(info.mat.total)}</b></td><td colspan="2"></td></tr></tfoot>
+    </table></div>` : `<div class="empty">${esc(t("balance_empty"))}</div>`,
+  };
+  const paint = () => {
+    box.innerHTML = `
+      <div class="card-head" style="flex-wrap:wrap;gap:10px">
+        <div class="tabs glass books-tabs">${BOOKS.map((b) => `<button data-b="${b}" class="${tab === b ? "on" : ""}">${esc(t("bk_" + b))} <span class="n">${info[b].n}</span></button>`).join("")}</div>
+        <span class="muted" style="margin-left:auto">${esc(t("bk_total"))}: <b>${money(info[tab].total)}</b> ${esc(t("sum"))}</span>
+      </div>
+      ${tables[tab]()}`;
+    box.querySelectorAll("[data-b]").forEach((b) => b.addEventListener("click", () => { tab = lastBook = b.dataset.b; paint(); }));
+    box.querySelectorAll("tr[data-inv]").forEach((tr) => tr.addEventListener("click", () => { location.hash = `#/a/${tr.dataset.inv}`; }));
+  };
+  paint();
+}
+
 async function renderOne(view, id, ctx) {
   const u = await api(`/units/${id}`);
   if (!ctx.isCurrent()) return;
@@ -108,16 +158,8 @@ async function renderOne(view, id, ctx) {
         <button class="btn" id="mr">${icon("doc")}${esc(t("material_report"))}</button>` : ""}
         ${canAct ? `<button class="btn primary" id="wo">${icon("plus")}${esc(t("new_writeoff"))}</button>` : ""}</div>`}
     </div>
+    <div class="card glass" id="books"></div>
     <div class="grid g-main">
-      <div class="card glass">
-        <div class="card-head"><h3>${esc(t("material_balance"))}</h3><span class="muted">${money(u.balance_total)} ${esc(t("sum"))}</span></div>
-        ${u.balance.length ? `<div class="table-wrap"><table class="t">
-          <thead><tr><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_sum"))}</th><th>${esc(t("supplier"))}</th><th>${esc(t("c_received"))}</th></tr></thead>
-          <tbody>${u.balance.map((r) => `<tr><td>${esc(r.nomenclature.name)}</td><td class="code">${esc(r.nomenclature.code)}</td><td>${esc(r.nomenclature.unit_name)}</td>
-            <td class="num">${qty(r.qty)}</td><td class="num">${money(r.price)}</td><td class="num">${money(r.amount)}</td>
-            <td>${esc(r.batch?.supplier || "—")}</td><td>${esc(r.batch?.received_date ? date(r.batch.received_date) : "—")}</td></tr>`).join("")}</tbody>
-        </table></div>` : `<div class="empty">${esc(t("balance_empty"))}</div>`}
-      </div>
       <div class="card glass">
         <div class="card-head"><h3>${esc(t("documents"))}</h3><span class="muted">${u.documents.length}</span></div>
         <div class="rows">${u.documents.map(docRow).join("") || `<div class="empty">${esc(t("nothing_here"))}</div>`}</div>
@@ -126,6 +168,7 @@ async function renderOne(view, id, ctx) {
       </div>
     </div>
   </div>`;
+  paintBooks(view.querySelector("#books"), u);
   view.querySelector("#editunit")?.addEventListener("click", () => unitDialog(u, u.kind, ctx));
   view.querySelector("#wo")?.addEventListener("click", () => createDoc("writeoff", u.id));
   view.querySelector("#mr")?.addEventListener("click", () => {

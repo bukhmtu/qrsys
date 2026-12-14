@@ -8,6 +8,10 @@ Supported:
   receipt       — printed form "Приходный ордер" (М-4) as exported by 1C
   material_report — "Материальный отчет" of one warehouse, station or department: its closing balance becomes the
                   unit's starting balance in QRSYS, lot by lot (supplier, date of receipt, INN)
+  inv_os        — "Инвентаризационная опись основных средств" (ИНВ-1) of one department: every line becomes a
+                  fixed asset of that unit in the QR registry (1C inventory number, year, book value)
+  inv_mbp       — "Инвентаризационная опись товарно-материальных ценностей" (ИНВ-3) of low-value items (МБП,
+                  account 014.x): the unit's list of МБП in use
 
 Every import runs as a dry run first (preview + problems) and is committed only on confirmation.
 """
@@ -25,7 +29,8 @@ from sqlalchemy.orm import Session
 
 from . import stock
 from . import workflow as wf
-from .models import Counterparty, Document, DocumentLine, Nomenclature, StockMove, Unit, UnitMove, User
+from .models import (Asset, Counterparty, Document, DocumentLine, LowValueItem, Nomenclature, StockMove, Unit,
+                     UnitMove, User)
 
 CODE_RE = re.compile(r"^[A-ZА-ЯЁ]{1,4}-?\d{3,}$|^\d{6,}$")
 RU_MONTHS = {m: i for i, m in enumerate(["январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр",
@@ -399,6 +404,193 @@ def import_material_report(ctx: Ctx, rows: list[list[str]], commit: bool) -> dic
     return result
 
 
+# ------------------------------------------------------------------ inventory lists (ИНВ-1, ИНВ-3)
+
+def _fold(s: str) -> str:
+    return re.sub(r"[\s'`‘’ʻ]+", " ", norm(s)).strip()
+
+
+def _inv_head(ctx: Ctx, rows: list[list[str]], title_word: str, unit_id: int | None = None
+              ) -> tuple[Unit, str, date | None]:
+    """The department (the line above "структурное подразделение"), number and date of an inventory list."""
+    flat = [" ".join(compact(r)) for r in rows[:30]]
+    if not any("инвентаризационная опись" in norm(t) for t in flat) or not any(title_word in norm(t) for t in flat):
+        raise ImportError_("not_inventory_list")
+    place = ""
+    for i, r in enumerate(rows[:30]):
+        if any("структурное подразделение" in norm(c) for c in r):
+            same = [c for c in r if c and "структурное подразделение" not in norm(c)]
+            above = compact(rows[i - 1]) if i else []
+            place = (above or same or [""])[0]      # the name is written above its caption
+            break
+    key = _fold(place)
+    chosen = next((u for u in ctx.units if u.id == unit_id), None) if unit_id else None
+    unit = chosen or next((u for u in ctx.units if key and key in (_fold(u.name), _fold(u.short_name or ""))), None) or next(
+        (u for u in ctx.units if key and len(key) > 8 and _fold(u.short_name or "").startswith(key)), None)
+    if not unit:
+        raise ImportError_("unit_not_found", {"name": place})
+    number, on = "", None
+    for r in rows[:30]:
+        if any("инвентаризационная опись" in norm(c) for c in r):
+            rest = [c for c in compact(r) if "опись" not in norm(c)]
+            number = next((c for c in rest if not parse_date(c)), "")
+            on = next((parse_date(c) for c in rest if parse_date(c)), None)
+            break
+    return unit, number, on
+
+
+def _inv_cols(rows: list[list[str]]) -> tuple[int, int, int, int] | None:
+    """Header row (the one with "По данным бухгалтерского учета"), the sub-header under it, and the book quantity and
+    sum columns: the first "количество" and "сумма / стоимость" at or after that heading."""
+    for i, r in enumerate(rows[:80]):
+        book = next((j for j, c in enumerate(r) if "по данным бухгалтерского" in norm(c)), None)
+        if book is None or i + 1 >= len(rows):
+            continue
+        sub = rows[i + 1]
+        q = next((j for j in range(book, len(sub)) if norm(sub[j]).startswith("количество")), None)
+        s = next((j for j in range(book, len(sub)) if norm(sub[j]).startswith(("сумма", "стоимость"))), None)
+        if q is not None and s is not None:
+            return i, q, s, book
+    return None
+
+
+def _inv_lines(rows: list[list[str]], start: int, no_col: int):
+    """Data rows: a running number in `no_col`; page headers, column numbers and totals in between are skipped."""
+    for r in rows[start:]:
+        no = r[no_col].strip() if no_col < len(r) else ""
+        if re.fullmatch(r"\d+", no) and any(c for j, c in enumerate(r) if j > no_col + 1 and c and not re.fullmatch(r"\d+", c)):
+            yield int(no), r
+
+
+def _people(rows: list[list[str]]) -> str | None:
+    """Who answers for the things: the names signed under "ответственное(ые) лицо(а)"."""
+    for i, r in enumerate(rows[:40]):
+        if any("ответственн" in norm(c) and "лиц" in norm(c) for c in r):
+            names = []
+            for rr in rows[i:i + 8]:
+                for c in rr:
+                    if re.fullmatch(r"[A-ZА-ЯЁ][A-Za-zА-Яа-яЁё'ʻ`\-]+\s+[A-ZА-ЯЁ]\.\s?[A-ZА-ЯЁ]\.?", c.strip()):
+                        names.append(c.strip())
+            return ", ".join(dict.fromkeys(names)) or None
+    return None
+
+
+def import_inv_os(ctx: Ctx, rows: list[list[str]], commit: bool, unit_id: int | None = None) -> dict:
+    """ИНВ-1: each line is one fixed asset of the department, by the books (1C inventory number, year, value)."""
+    from .assets import CATEGORIES, event, guess_category, make_inv_no, next_seq, org_prefix
+    unit, number, on = _inv_head(ctx, rows, "основных средств", unit_id)
+    cols = _inv_cols(rows)
+    if not cols:
+        raise ImportError_("header_not_found", {"need": "Наименование, Номер инвентарный, По данным бухгалтерского учета"})
+    h, cq, cs, _ = cols
+    head, sub = [norm(c) for c in rows[h]], [norm(c) for c in rows[h + 1]]
+    c_name = next((j for j, c in enumerate(head) if c.startswith("наименование")), 2)
+    c_year = next((j for j, c in enumerate(head) if c.startswith("год")), None)
+    c_inv = next((j for j, c in enumerate(sub) if c.startswith("инвен")), None)
+    c_serial = next((j for j, c in enumerate(sub) if c.startswith("заводск")), None)
+    cell = lambda r, j: r[j].strip() if j is not None and j < len(r) else ""  # noqa: E731
+    have = {a.ext_inv_no for a in ctx.db.scalars(select(Asset).where(Asset.org_id == ctx.user.org_id,
+                                                                      Asset.unit_id == unit.id)) if a.ext_inv_no}
+    people = _people(rows)
+    lines, total, problems = [], Decimal(0), ctx.problems
+    for no, r in _inv_lines(rows, h + 2, 0):
+        name, inv = cell(r, c_name), cell(r, c_inv)
+        q, value = num(cell(r, cq)) or Decimal(1), num(cell(r, cs))
+        year = cell(r, c_year)
+        cat = guess_category(name)
+        lines.append({"no": no, "name": name, "inv": inv or None, "serial": cell(r, c_serial) or None,
+                      "year": int(year) if re.fullmatch(r"\d{4}", year) else None, "qty": int(q),
+                      "value": str(value) if value is not None else None, "category": cat,
+                      "account": CATEGORIES[cat], "state": "exists" if inv and inv in have else "new"})
+        total += value or 0
+    if not lines:
+        problems.append({"level": "error", "code": "no_rows"})
+    old = sum(1 for ln in lines if ln["state"] == "exists")
+    if old:
+        problems.append({"level": "info", "code": "assets_exist", "params": {"n": old}})
+    result = {"summary": {"unit": unit.name, "number": number, "on_date": str(on) if on else None, "lines": len(lines),
+                          "total": str(total), "responsible": people}, "preview": lines, "problems": problems}
+    if commit:
+        if any(p["level"] == "error" for p in problems):
+            raise ImportError_("has_errors")
+        prefix, seq, made = org_prefix(ctx.db, ctx.user.org_id), next_seq(ctx.db, ctx.user.org_id), 0
+        src = f"ИНВ-1 № {number}" + (f" от {on:%d.%m.%Y}" if on else "")
+        for ln in lines:
+            if ln["state"] == "exists":
+                continue
+            value = Decimal(ln["value"]) if ln["value"] else None
+            a = Asset(org_id=ctx.user.org_id, seq=seq, inv_no=make_inv_no(ln["account"], seq, prefix),
+                      ext_inv_no=ln["inv"], category=ln["category"], name=ln["name"][:300], serial=ln["serial"],
+                      department=unit.short_name or unit.name, unit_id=unit.id, responsible=people,
+                      account=ln["account"], year_in=ln["year"], initial_value=value, qty=max(ln["qty"], 1),
+                      source_ref=f"{src}#{ln['no']}"[:120], created_by=ctx.user.id)
+            ctx.db.add(a)
+            ctx.db.flush()
+            event(ctx.db, ctx.user, a, "imported", {"source": src})
+            seq += 1
+            made += 1
+        result["created"], result["unit_id"] = made, unit.id
+    return result
+
+
+def import_inv_mbp(ctx: Ctx, rows: list[list[str]], commit: bool, unit_id: int | None = None) -> dict:
+    """ИНВ-3 of low-value items (МБП): the department's list, by the books, replacing an earlier load of the same
+    list."""
+    unit, number, on = _inv_head(ctx, rows, "товарно-материальных", unit_id)
+    cols = _inv_cols(rows)
+    if not cols:
+        raise ImportError_("header_not_found", {"need": "Наименование, Код, Цена, По данным бухгалтерского учета"})
+    h, cq, cs, _ = cols
+    head, sub = [norm(c) for c in rows[h]], [norm(c) for c in rows[h + 1]]
+    c_no = next((j for j, c in enumerate(head) if c.startswith("номер по")), 1)
+    c_acc = next((j for j, c in enumerate(head) if c.startswith("счет")), None)
+    c_name = next((j for j, c in enumerate(sub) if c.startswith("наименование, характ")), None)
+    c_code = next((j for j, c in enumerate(sub) if c.startswith("код (номенкл")), None)
+    c_unit = next((j for j, c in enumerate(sub) if c.startswith("наиме")), None)
+    if c_unit == c_name:
+        c_unit = next((j for j, c in enumerate(sub) if c.startswith("наиме") and j != c_name), None)
+    c_date = next((j for j, c in enumerate(head) if c.startswith("дата приоб")), None)
+    c_price = next((j for j, c in enumerate(head) if c.startswith("цена")), None)
+    c_inv = next((j for j, c in enumerate(sub) if c.startswith("инвен")), None)
+    if c_name is None:
+        raise ImportError_("header_not_found", {"need": "наименование, характеристика"})
+    cell = lambda r, j: r[j].strip() if j is not None and j < len(r) else ""  # noqa: E731
+    lines, total, problems = [], Decimal(0), ctx.problems
+    for no, r in _inv_lines(rows, h + 2, c_no):
+        q, a = num(cell(r, cq)), num(cell(r, cs))
+        if not q or a is None:
+            continue
+        acc = cell(r, c_acc)
+        lines.append({"no": no, "account": acc or "014.3", "code": cell(r, c_code) or None, "name": cell(r, c_name),
+                      "unit": cell(r, c_unit) or "шт", "acquired": str(parse_date(cell(r, c_date)) or "") or None,
+                      "price": str(num(cell(r, c_price)) or wf.q2(a / q)), "qty": str(q), "amount": str(a),
+                      "inv": cell(r, c_inv) or None})
+        total += a
+    if not lines:
+        problems.append({"level": "error", "code": "no_rows"})
+    src = f"ИНВ-3 № {number}" + (f" от {on:%d.%m.%Y}" if on else "")
+    old = ctx.db.scalars(select(LowValueItem).where(LowValueItem.org_id == ctx.user.org_id,
+                                                    LowValueItem.unit_id == unit.id)).all()
+    if old:
+        problems.append({"level": "warn", "code": "mbp_replaced", "params": {"n": len(old), "unit": unit.name}})
+    result = {"summary": {"unit": unit.name, "number": number, "on_date": str(on) if on else None,
+                          "lines": len(lines), "total": str(total)}, "preview": lines, "problems": problems}
+    if commit:
+        if any(p["level"] == "error" for p in problems):
+            raise ImportError_("has_errors")
+        for o in old:
+            ctx.db.delete(o)
+        for ln in lines:
+            ctx.db.add(LowValueItem(org_id=ctx.user.org_id, unit_id=unit.id, line_no=ln["no"], account=ln["account"][:20],
+                                    code=ln["code"], name=ln["name"][:300], unit_name=ln["unit"][:30],
+                                    acquired=date.fromisoformat(ln["acquired"]) if ln["acquired"] else None,
+                                    price=Decimal(ln["price"]), qty=Decimal(ln["qty"]), amount=Decimal(ln["amount"]),
+                                    inv_no=ln["inv"], source=src[:120], created_by=ctx.user.id))
+        ctx.db.flush()
+        result["created"], result["unit_id"] = len(lines), unit.id
+    return result
+
+
 # ------------------------------------------------------------------ printed forms
 
 def _lines_from_form(ctx: Ctx, rows: list[list[str]], kind: str) -> list[dict]:
@@ -545,7 +737,7 @@ def import_form(ctx: Ctx, rows: list[list[str]], kind: str, commit: bool) -> dic
 
 
 def run_import(db: Session, user: User, kind: str, filename: str, data: bytes, commit: bool,
-               warehouse_id: int | None = None, on_date: date | None = None) -> dict:
+               warehouse_id: int | None = None, on_date: date | None = None, unit_id: int | None = None) -> dict:
     if kind == "assets":
         from .assets import import_assets
         return import_assets(db, user, read_sheets(filename, data), commit)
@@ -564,6 +756,10 @@ def run_import(db: Session, user: User, kind: str, filename: str, data: bytes, c
         res = import_form(ctx, rows, kind, commit)
     elif kind == "material_report":
         res = import_material_report(ctx, rows, commit)
+    elif kind == "inv_os":
+        res = import_inv_os(ctx, rows, commit, unit_id)
+    elif kind == "inv_mbp":
+        res = import_inv_mbp(ctx, rows, commit, unit_id)
     else:
         raise ImportError_("unknown_kind")
     res.setdefault("problems", ctx.problems)

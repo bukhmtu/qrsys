@@ -8,6 +8,8 @@ export const IMPORT_ROLES = {
   requisition: ["accountant"],
   balances: ["chief_accountant", "accountant"],
   material_report: ["chief_accountant", "accountant"],
+  inv_os: ["chief_accountant", "accountant"],
+  inv_mbp: ["chief_accountant", "accountant"],
   nomenclature: ["chief_accountant", "accountant"],
   units: ["admin"],
   assets: ["chief_accountant", "accountant", "storekeeper"],
@@ -20,6 +22,8 @@ export async function render(view, _p, ctx) {
   const asked = _p.query?.kind;
   const state = { kind: kinds.includes(asked) ? asked : kinds[0], file: null, result: null };
   const whs = await cached("/units?kind=warehouse");
+  const INV = ["inv_os", "inv_mbp"];               // an inventory list names its department; it can be picked by hand
+  const places = INV.some((k) => kinds.includes(k)) ? (await cached("/units")).filter((x) => x.kind !== "warehouse" && x.is_active !== false) : [];
   if (!ctx.isCurrent()) return;
 
   const paint = () => {
@@ -40,6 +44,8 @@ export async function render(view, _p, ctx) {
           <div class="field"><label>${esc(t("warehouse"))}</label><select class="input" id="wh">${whs.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select></div>
           <div class="field"><label>${esc(t("date"))}</label><input class="input" type="date" id="odate" value="${new Date().toISOString().slice(0, 10)}"></div>
         </div>` : ""}
+        ${INV.includes(state.kind) ? `<div class="field" style="margin-top:16px;max-width:520px"><label>${esc(t("imp_inv_unit"))}</label>
+          <select class="input" id="iunit"><option value="">${esc(t("imp_inv_unit_auto"))}</option>${places.map((p) => `<option value="${p.id}" ${String(p.id) === state.unit ? "selected" : ""}>${esc(p.short_name || p.name)}</option>`).join("")}</select></div>` : ""}
         <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
           <button class="btn" id="check" ${state.file ? "" : "disabled"}>${icon("search")}${esc(t("imp_check"))}</button>
           <button class="btn primary" id="commit" ${r && !r.problems.some((p) => p.level === "error") ? "" : "disabled"}>${icon("check")}${esc(t("imp_commit"))}</button>
@@ -53,12 +59,14 @@ export async function render(view, _p, ctx) {
   const send = async (commit) => {
     const fields = { file: state.file, commit: commit ? "true" : "false" };
     if (state.kind === "balances") { fields.warehouse_id = view.querySelector("#wh").value; fields.on_date = view.querySelector("#odate").value; }
+    if (INV.includes(state.kind)) { state.unit = view.querySelector("#iunit").value; if (state.unit) fields.unit_id = state.unit; }
     try {
       const res = await upload(`/import/${state.kind}`, fields);
       if (commit) {
         toast(t("imp_done"), "ok");
         if (res.document_id) { location.hash = `#/doc/${res.document_id}`; return; }
         if (state.kind === "assets") { location.hash = "#/inventory"; return; }
+        if (INV.includes(state.kind) && res.unit_id) { location.hash = `#/units/${res.unit_id}`; return; }
         state.result = null; state.file = null;
       } else {
         state.result = res;
@@ -101,6 +109,15 @@ function resultHtml(kind, r) {
     table = `<table class="t lines"><thead><tr><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_sum"))}</th><th>${esc(t("supplier"))}</th><th>${esc(t("c_received"))}</th><th>${esc(t("c_inn"))}</th></tr></thead>
       <tbody>${rows.map((l) => `<tr><td>${esc(l.name)}</td><td class="code">${esc(l.code)}</td><td>${esc(l.unit)}</td><td class="num">${qty(l.qty)}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.amount)}</td>
       <td>${esc(l.supplier || "—")}</td><td>${esc(l.received_date ? date(l.received_date) : "—")}</td><td class="code">${esc(l.inn || "—")}</td></tr>`).join("")}</tbody></table>`;
+  } else if (kind === "inv_os") {
+    table = `<table class="t lines"><thead><tr><th class="num">№</th><th>${esc(t("c_name"))}</th><th>${esc(t("a_category"))}</th><th>${esc(t("bk_year"))}</th><th>${esc(t("bk_inv_1c"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("bk_value"))}</th><th></th></tr></thead>
+      <tbody>${rows.map((l) => `<tr><td class="num">${l.no}</td><td>${esc(l.name)}</td><td>${esc(t("cat_" + l.category))} · ${esc(l.account)}</td><td>${esc(l.year || "—")}</td><td class="code">${esc(l.inv || "—")}</td>
+      <td class="num">${l.qty}</td><td class="num">${l.value ? money(l.value) : "—"}</td>
+      <td><span class="badge ${l.state === "new" ? "st-approved" : "st-draft"}">${esc(t(l.state === "new" ? "imp_new" : "imp_exists"))}</span></td></tr>`).join("")}</tbody></table>`;
+  } else if (kind === "inv_mbp") {
+    table = `<table class="t lines"><thead><tr><th class="num">№</th><th>${esc(t("c_account"))}</th><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th>${esc(t("bk_acquired"))}</th><th class="num">${esc(t("c_price"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_sum"))}</th></tr></thead>
+      <tbody>${rows.map((l) => `<tr><td class="num">${l.no}</td><td class="code">${esc(l.account)}</td><td>${esc(l.name)}</td><td class="code">${esc(l.code || "—")}</td><td>${esc(l.unit)}</td>
+      <td>${esc(l.acquired ? date(l.acquired) : "—")}</td><td class="num">${money(l.price)}</td><td class="num">${qty(l.qty)}</td><td class="num">${money(l.amount)}</td></tr>`).join("")}</tbody></table>`;
   } else if (kind === "balances") {
     table = `<table class="t lines"><thead><tr><th>${esc(t("c_name"))}</th><th>${esc(t("c_code"))}</th><th>${esc(t("c_unit"))}</th><th class="num">${esc(t("c_qty"))}</th><th class="num">${esc(t("c_avg"))}</th><th class="num">${esc(t("c_sum"))}</th><th></th></tr></thead>
       <tbody>${rows.map((l) => `<tr><td>${esc(l.name)}</td><td class="code">${esc(l.code)}</td><td>${esc(l.unit)}</td><td class="num">${qty(l.qty)}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.amount)}</td>

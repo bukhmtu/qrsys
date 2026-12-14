@@ -387,3 +387,26 @@ class AssetMove(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     to_unit: Mapped[Unit | None] = relationship()
     author: Mapped[User | None] = relationship()
+
+
+class LowValueItem(Base):
+    """Малоценные и быстроизнашивающиеся предметы (МБП, account 014.x) a unit holds in use: computers below the
+    fixed-asset threshold, chairs, desks, cameras. Kept apart from the material ledger: they are not consumed and
+    are listed by the inventory list (форма ИНВ-3) they came from."""
+    __tablename__ = "low_value_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("units.id"), index=True)
+    line_no: Mapped[int] = mapped_column(Integer)
+    account: Mapped[str] = mapped_column(String(20), default="014.3")
+    code: Mapped[str | None] = mapped_column(String(40), index=True)          # номенклатурный номер in 1C
+    name: Mapped[str] = mapped_column(String(300))
+    unit_name: Mapped[str | None] = mapped_column(String(30))                 # шт, комплект, кв.м
+    acquired: Mapped[date | None] = mapped_column(Date)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    qty: Mapped[Decimal] = mapped_column(Qty)
+    amount: Mapped[Decimal] = mapped_column(Money)
+    inv_no: Mapped[str | None] = mapped_column(String(40))
+    source: Mapped[str | None] = mapped_column(String(120), index=True)       # "ИНВ-3 № 18 от 04.12.2026"
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
