@@ -215,7 +215,7 @@ function renderShell(path) {
         <div class="nav-label">${esc(t("nav_main"))}</div>
         ${navItem("/", "home", t("dashboard"), path === "/", queueCount)}
         <div class="nav-label">${esc(t("nav_docs"))}</div>
-        ${navItem("/docs/requisition", "doc", t("requisitions"), is("/docs/requisition"))}
+        ${r === "accountant" ? navItem("/docs/requisition", "doc", t("requisitions"), is("/docs/requisition")) : ""}
         ${!station ? navItem("/docs/receipt", "inbox", t("receipts"), is("/docs/receipt")) : ""}
         ${!station ? navItem("/docs/transfer", "arrowout", t("transfers"), is("/docs/transfer")) : ""}
         ${station || office ? navItem("/docs/writeoff", "trash", t("writeoffs"), is("/docs/writeoff")) : ""}

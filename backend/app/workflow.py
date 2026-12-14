@@ -86,6 +86,11 @@ OUT_TYPES = ("requisition", "transfer")      # documents that take stock out of 
 STATION_TYPES = ("requisition", "writeoff", "opening")   # what a station head sees of their own unit
 
 ACCOUNTING_FIELDS = {"operation_type", "cost_code", "corr_account", "analytic_account", "via_person", "notes"}
+HEADER_FIELDS = ["number", "doc_date", "warehouse_id", "unit_id", "counterparty_id", "operation_type", "cost_code",
+                 "corr_account", "analytic_account", "via_person", "basis_doc", "payment_doc", "contract", "notes"]
+# The kind of operation (in an act: write-off, onto the main balance, into low-value items) is the material
+# accountant's decision alone: nobody else may set or change it.
+ACCOUNTANT_ONLY = {"operation_type"}
 
 
 class WorkflowError(Exception):
@@ -206,11 +211,12 @@ def missing_fields(doc: Document, step: SignatureStep) -> list[str]:
 def can_edit_header(doc: Document, user: User) -> set[str]:
     """Which header fields this user may change right now: the author of a draft everything, the signer of the
     current step the accounting fields and whatever that step requires."""
+    mine = set() if user.role == "accountant" else ACCOUNTANT_ONLY
     if doc.status == "draft" and doc.created_by == user.id:
-        return {"*"}
+        return {"*"} if not mine else set(HEADER_FIELDS) - mine
     step = current_step(doc)
     if step and step.role == user.role and doc.status not in ("rejected", "completed") and warehouse_ok(doc, step, user):
-        return ACCOUNTING_FIELDS | set(step_spec(doc, step)["requires"])
+        return (ACCOUNTING_FIELDS | set(step_spec(doc, step)["requires"])) - mine
     return set()
 
 

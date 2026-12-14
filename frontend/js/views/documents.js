@@ -21,9 +21,9 @@ export const createDoc = (type, unitId = null) => newDocDialog(type, { unitId })
 export async function render(view, { type, query }, ctx) {
   const state = { status: query.status || "", q: query.q || "" };
   const u = session.user;
-  // receipts, issues and transfers are made by the material accountant; a station asks for materials
-  const canNew = ((type === "requisition" || type === "writeoff") && ["station_head", "accountant"].includes(u.role)) ||
-    ((type === "receipt" || type === "transfer") && u.role === "accountant");
+  // requisitions, receipts and transfers are made by the material accountant; a station writes off acts
+  const canNew = (type === "writeoff" && ["station_head", "accountant"].includes(u.role)) ||
+    (["requisition", "receipt", "transfer"].includes(type) && u.role === "accountant");
   const canUpload = type === "receipt" && u.role === "accountant";
   setCrumbs([session.org.short_name, t(TITLES[type] || "documents")]);
 

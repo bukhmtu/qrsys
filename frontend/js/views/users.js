@@ -84,17 +84,18 @@ export async function render(view, _p, ctx) {
     filtered = list;
     view.querySelector("#cnt").textContent = `${list.length}`;
     view.querySelector("#rows").innerHTML = list.slice(0, 400).map((u) => `
-      <tr class="click" data-id="${u.id}">
+      <tr data-id="${u.id}">
         <td><b>${esc(u.full_name)}</b>${u.position ? `<div class="muted">${esc(u.position)}</div>` : ""}</td>
         <td>${roleBadge(u.role)}</td>
         <td>${u.unit ? esc(u.unit.short_name) : `<span class="muted">—</span>`}</td>
-        <td class="code">${esc(u.username)}</td>
+        <td class="code" style="white-space:nowrap"><span class="sel">${esc(u.username)}</span><button class="btn sm ghost" data-copy-login title="${esc(t("u_copy"))}">${icon("copy")}</button></td>
         <td style="white-space:nowrap">${pwCell(u)}</td>
         <td>${statusBadge(u)}</td>
         <td>${u.last_login_at ? esc(dateTime(u.last_login_at)) : `<span class="muted">${esc(t("u_never"))}</span>`}</td>
         <td style="text-align:right;white-space:nowrap">
           ${u.locked ? `<button class="btn sm ghost" data-unlock title="${esc(t("u_unlock"))}">${icon("lock")}</button>` : ""}
           <button class="btn sm ghost" data-reset title="${esc(t("u_reset"))}">${icon("key")}</button>
+          <button class="btn sm" data-edit title="${esc(t("u_edit"))}">${icon("pen")}${esc(t("u_edit_btn"))}</button>
         </td>
       </tr>`).join("") || `<tr><td colspan="8" class="empty">${esc(t("nothing_here"))}</td></tr>`;
   };
@@ -118,7 +119,12 @@ export async function render(view, _p, ctx) {
       try { await api(`/users/${u.id}/unlock`, { method: "POST" }); ctx.rerender(); } catch (err) { toast(errText(err), "err"); }
       return;
     }
-    userDialog(u, units, ctx);
+    if (e.target.closest("[data-copy-login]")) {
+      if (await copyText(u.username)) toast(t("u_copied"), "ok"); else toast(t("u_copy_failed"), "err");
+      return;
+    }
+    // only the button opens the form: clicking the row selects text (a login to copy), it does not edit
+    if (e.target.closest("[data-edit]")) userDialog(u, units, ctx);
   });
   const unitSelect = () => {
     const sel = view.querySelector("#funit");

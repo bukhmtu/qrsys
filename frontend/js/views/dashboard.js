@@ -53,7 +53,7 @@ export async function render(view, _params, ctx) {
   if (!ctx.isCurrent()) return;
   setCrumbs([session.org.short_name, t("dashboard")]);
   const u = session.user;
-  const canReq = ["station_head", "accountant"].includes(u.role);
+  const canReq = u.role === "accountant";
   const canRec = u.role === "accountant";
   const station = u.role === "station_head";
   const seesStock = ["chief_accountant", "accountant", "storekeeper", "director"].includes(u.role);

@@ -43,9 +43,8 @@ class MaterialBalance(ApiTest):
         self.sign(d["id"], "omborxona", actual={str(line): qty})
 
     def requisition(self, qty):
-        d = self.post("/documents", {"doc_type": "requisition", "lines": [
-            {"nomenclature_id": self.nom["id"], "qty_requested": qty, "price": "0"}]}, user="nurbulok")
-        self.sign(d["id"], "nurbulok")
+        d = self.post("/documents", {"doc_type": "requisition", "unit_id": self.station["id"], "lines": [
+            {"nomenclature_id": self.nom["id"], "qty_requested": qty, "price": "0"}]}, user="material.buxgalter")
         self.patch(f"/documents/{d['id']}", {"warehouse_id": self.sklad["id"], "operation_type": "Списание",
                                              "cost_code": "1", "analytic_account": "1", "via_person": "X"})
         for u in ("material.buxgalter", "bosh.buxgalter", "rahbar"):
@@ -83,16 +82,26 @@ class MaterialBalance(ApiTest):
         self.assertEqual(self.sign(too_much["id"], "nurbulok", status=400)["error"], "insufficient_stock")
         self.assertIn("stock_short_wo", [c["code"] for c in too_much["checks"]])
 
-        d = self.post("/documents", {"doc_type": "writeoff", "notes": "Ishlatildi", "lines": [
-            {"nomenclature_id": self.nom["id"], "qty_requested": "11", "price": "0"}]}, user="nurbulok")
+        # the kind of operation is the material accountant's alone: a station's value is dropped, a change refused
+        self.assertEqual(meta["operation_types"]["writeoff"],
+                         ["Списание", "Перевод на основной баланс", "Перевод в малоценные (МБП)"])
+        d = self.post("/documents", {"doc_type": "writeoff", "notes": "Ishlatildi", "operation_type": "Списание",
+                                     "lines": [{"nomenclature_id": self.nom["id"], "qty_requested": "11",
+                                                "price": "0"}]}, user="nurbulok")
         did = d["id"]
+        self.assertIsNone(d["operation_type"])
+        self.assertNotIn("operation_type", d["permissions"]["edit_fields"])
+        self.assertTrue(d["permissions"]["edit_lines"])                 # the draft's lines are still the author's
+        self.patch(f"/documents/{did}", {"operation_type": "Списание"}, user="nurbulok", status=403)
+        self.patch(f"/documents/{did}", {"notes": "Ishlatildi (ta'mir)"}, user="nurbulok")
         self.assertEqual(d["lines_detail"][0]["balance"], "12")
         self.sign(did, "nurbulok")
         self.get(f"/documents/{did}", user="omborxona", status=404)      # the warehouse has no part in it
         self.get(f"/documents/{did}", user="rahbar", status=404)          # not yet with the manager
         self.assertEqual(self.sign(did, "material.buxgalter", status=400)["error"], "missing_fields")
-        self.patch(f"/documents/{did}", {"operation_type": "Списание материалов"})
+        self.patch(f"/documents/{did}", {"operation_type": "Перевод в малоценные (МБП)"})
         self.sign(did, "material.buxgalter")
+        self.patch(f"/documents/{did}", {"operation_type": "Списание"}, user="bosh.buxgalter", status=403)
         self.sign(did, "bosh.buxgalter")
         before = self.station_lots()
         self.assertEqual(len(before), 2)

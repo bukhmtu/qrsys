@@ -296,8 +296,8 @@ def meta():
                 "requisition": ["Расход на производство", "Передача в эксплуатацию", "Выдача спецодежды",
                                 "Хозяйственные нужды", "Ремонт и содержание"],
                 "transfer": ["Внутреннее перемещение"],
-                "writeoff": ["Списание материалов на производство", "Списание израсходованных материалов",
-                             "Списание пришедших в негодность материалов", "Списание по результатам инвентаризации"],
+                # an act takes materials off a unit's balance in one of three ways
+                "writeoff": ["Списание", "Перевод на основной баланс", "Перевод в малоценные (МБП)"],
                 "receipt": ["Поступление от поставщика", "Возврат из подразделения", "Оприходование излишков",
                             "Безвозмездное поступление"]}}
 
@@ -621,8 +621,7 @@ class DocIn(BaseModel):
     lines: list[LineIn] = []
 
 
-HEADER_FIELDS = ["number", "doc_date", "warehouse_id", "unit_id", "counterparty_id", "operation_type", "cost_code",
-                 "corr_account", "analytic_account", "via_person", "basis_doc", "payment_doc", "contract", "notes"]
+HEADER_FIELDS = wf.HEADER_FIELDS
 
 
 def _check_refs(db: Session, user: User, data: dict) -> None:
@@ -648,12 +647,15 @@ def _set_lines(db: Session, user: User, doc: Document, lines: list[LineIn]) -> N
 
 @app.post("/api/documents")
 def create_document(body: DocIn, request: Request, user: User = Depends(worker), db: Session = Depends(get_db)):
-    # receipts, issues and transfers are made by the material accountant only; a station asks for materials
-    allowed = {"requisition": ("station_head", "accountant"), "receipt": ("accountant",), "transfer": ("accountant",),
+    # requisitions, receipts and transfers are made by the material accountant only; a station writes off acts
+    allowed = {"requisition": ("accountant",), "receipt": ("accountant",), "transfer": ("accountant",),
                "writeoff": ("station_head", "accountant")}
     if user.role not in allowed[body.doc_type]:
         raise HTTPException(403, "forbidden")
     data = body.model_dump(exclude={"lines"})
+    if user.role != "accountant":
+        for k in wf.ACCOUNTANT_ONLY:
+            data[k] = None
     _check_refs(db, user, data)
     data["number"] = data["number"] or wf.next_number(db, user.org_id, body.doc_type)
     data["doc_date"] = data["doc_date"] or wf.today()
@@ -710,7 +712,7 @@ def patch_document(doc_id: int, body: DocPatch, request: Request, user: User = D
     for k, v in changes.items():
         setattr(doc, k, v.strip() if isinstance(v, str) else v)
     if body.lines is not None:
-        if doc.status != "draft" or "*" not in allowed:
+        if doc.status != "draft" or doc.created_by != user.id:
             raise HTTPException(403, "lines_locked")
         if not body.lines:
             raise HTTPException(400, "lines_required")

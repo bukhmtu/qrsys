@@ -34,16 +34,19 @@ class Chains(ApiTest):
         self.assertEqual(roles("receipt"), ["accountant", "chief_accountant", "director", "storekeeper"])
 
     def test_full_requisition(self):
-        doc = self.post("/documents", {"doc_type": "requisition", "lines": self.line()}, user="nurbulok")
+        # only the material accountant writes a requisition; the station head signs that the goods arrived
+        self.post("/documents", {"doc_type": "requisition", "lines": self.line()}, user="nurbulok", status=403)
+        doc = self.post("/documents", {"doc_type": "requisition", "unit_id": self.me["unit"]["id"],
+                                       "lines": self.line()})
         did = doc["id"]
-        self.assertEqual(doc["unit"]["id"], self.me["unit"]["id"])
-        self.assertEqual(self.sign(did, "nurbulok")["status"], "pending")
+        self.assertEqual([s["role"] for s in doc["steps"]],
+                         ["accountant", "chief_accountant", "director", "storekeeper", "station_head"])
         self.get(f"/documents/{did}", user="rahbar", status=404)            # still with the accountants
         self.get(f"/documents/{did}", user="omborxona", status=404)
         self.sign(did, "bosh.buxgalter", status=403)                         # the material accountant is first
         r = self.sign(did, "material.buxgalter", status=400)
         self.assertEqual(r["error"], "missing_fields")
-        self.patch(f"/documents/{did}", {"warehouse_id": self.sklad["id"], "operation_type": "Списание",
+        self.patch(f"/documents/{did}", {"warehouse_id": self.sklad["id"], "operation_type": "Хозяйственные нужды",
                                          "cost_code": "1", "analytic_account": "1", "via_person": "X"})
         self.assertEqual(self.sign(did, "material.buxgalter")["status"], "pending")
         self.get(f"/documents/{did}", user="rahbar", status=404)
