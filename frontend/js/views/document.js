@@ -598,7 +598,10 @@ function signDialog(doc, reload) {
           sel.innerHTML = certs.length
             ? certs.map((c, i) => `<option value="${i}">${esc(c.info.cn)}${c.info.tin ? " · " + esc(c.info.tin) : ""}${c.info.validTo ? " · " + esc(date(c.info.validTo.toISOString())) : ""}</option>`).join("")
             : `<option value="">${esc(t("eimzo_no_certs"))}</option>`;
-        }).catch((e) => { sel.innerHTML = `<option value="">${esc(t("eimzo_not_running"))}</option>`; console.warn(e); });
+        }).catch((e) => {
+          const why = String(e.message || "").startsWith("eimzo_") ? e.message : "eimzo_not_running";
+          sel.innerHTML = `<option value="">${esc(t(why))}</option>`; console.warn(e);
+        });
       }
       el.querySelector("#do-sign").addEventListener("click", async (ev) => {
         const btn = ev.currentTarget;

@@ -1,4 +1,5 @@
 import { BOOT_KEY, api, dropCache, session } from "./api.js";
+import { eimzoKeysDialog } from "./eimzo-keys.js";
 import { LANGS, getLang, setLang, t } from "./i18n.js";
 import { errText, esc, icon, initials, modal, toast } from "./ui.js";
 import { dropdownOpen } from "./select.js";   // also turns every select.input into the styled dropdown
@@ -234,7 +235,8 @@ function renderShell(path) {
         <div class="userchip glass strong">
           <div class="avatar">${esc(initials(u.full_name))}</div>
           <div class="who"><b>${esc(u.full_name)}</b><small>${esc(t("role_" + u.role))}${u.unit ? " · " + esc(u.unit.short_name) : ""}</small></div>
-          <button class="iconbtn" id="chpw" title="${esc(t("pw_title"))}" style="margin-left:auto;width:34px;height:34px">${icon("key")}</button>
+          <button class="iconbtn" id="ekeys" title="${esc(t("ek_title"))}" style="margin-left:auto;width:34px;height:34px">${icon("shield")}</button>
+          <button class="iconbtn" id="chpw" title="${esc(t("pw_title"))}" style="width:34px;height:34px">${icon("key")}</button>
           <button class="iconbtn" id="logout" title="${esc(t("logout"))}" style="width:34px;height:34px">${icon("logout")}</button>
         </div>
       </div>
@@ -255,6 +257,7 @@ function renderShell(path) {
   </div>`;
   wireCommon(app, () => route());
   app.querySelector("#logout").addEventListener("click", () => { session.token = null; session.user = null; location.hash = "#/login"; });
+  app.querySelector("#ekeys")?.addEventListener("click", () => eimzoKeysDialog());
   app.querySelector("#chpw").addEventListener("click", () => {
     const m = modal(`<h2>${esc(t("pw_title"))}</h2>${passwordForm(false)}`);
     wirePasswordForm(m.el, false, () => { m.close(); toast(t("pw_changed"), "ok"); });
