@@ -35,7 +35,7 @@ function bannerQr() {
   let d = "";
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!fin(r, c) && rnd() < 0.46) d += `M${c * M + 1} ${r * M + 1}h6v6h-6z`;
   const f = (r, c) => `<rect x="${c * M + 4}" y="${r * M + 4}" width="${6 * M - 0}" height="${6 * M}" rx="9" stroke-width="8"/><rect x="${c * M + 17}" y="${r * M + 17}" width="22" height="22" rx="5" fill="#fff" stroke="none"/>`;
-  qrDeco = `<svg class="dash-qr" viewBox="0 0 168 168" fill="none" aria-hidden="true"><path class="dash-qr-m" d="${d}" fill="#7fdcc2"/><g stroke="#fff">${f(0, 0)}${f(0, N - 7)}${f(N - 7, 0)}</g></svg>`;
+  qrDeco = `<svg class="dash-qr" viewBox="0 0 168 168" fill="none" aria-hidden="true"><path class="dash-qr-m" d="${d}" fill="#c4b5fd"/><g stroke="#fff">${f(0, 0)}${f(0, N - 7)}${f(N - 7, 0)}</g></svg>`;
   return qrDeco;
 }
 

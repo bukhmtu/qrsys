@@ -76,24 +76,24 @@ function qrArt() {
   const corner = (d) => `<path d="${d}" />`;
   qrArtCache = `<svg class="auth-art" viewBox="0 0 760 900" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
   <defs>
-    <linearGradient id="qa-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fdcc2" stop-opacity="0"/><stop offset=".85" stop-color="#7fdcc2" stop-opacity=".35"/><stop offset="1" stop-color="#c9fff0"/></linearGradient>
-    <radialGradient id="qa-glow"><stop offset="0" stop-color="#7fdcc2" stop-opacity=".28"/><stop offset="1" stop-color="#7fdcc2" stop-opacity="0"/></radialGradient>
+    <linearGradient id="qa-scan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4b5fd" stop-opacity="0"/><stop offset=".85" stop-color="#c4b5fd" stop-opacity=".35"/><stop offset="1" stop-color="#c9fff0"/></linearGradient>
+    <radialGradient id="qa-glow"><stop offset="0" stop-color="#c4b5fd" stop-opacity=".28"/><stop offset="1" stop-color="#c4b5fd" stop-opacity="0"/></radialGradient>
     <clipPath id="qa-clip"><rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22"/></clipPath>
   </defs>
   <circle cx="${X0 + S / 2}" cy="${Y0 + S / 2}" r="330" fill="url(#qa-glow)"/>
   <g class="qa-code" transform="rotate(-8 ${X0 + S / 2} ${Y0 + S / 2})">
-    <rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22" fill="#0b2e2b" fill-opacity=".45" stroke="#7fdcc2" stroke-opacity=".14"/>
-    ${groups.map((d, i) => `<path class="qa-m qa-m${i}" d="${d}" fill="#7fdcc2"/>`).join("")}
+    <rect x="${fx}" y="${fy}" width="${fs}" height="${fs}" rx="22" fill="#1e1660" fill-opacity=".45" stroke="#c4b5fd" stroke-opacity=".14"/>
+    ${groups.map((d, i) => `<path class="qa-m qa-m${i}" d="${d}" fill="#c4b5fd"/>`).join("")}
     <g stroke="#fff" stroke-opacity=".7">${finder(0, 0)}${finder(0, N - 7)}${finder(N - 7, 0)}</g>
     <rect x="${X0 + 16 * M + 1.5}" y="${Y0 + 16 * M + 1.5}" width="${5 * M - 3}" height="${5 * M - 3}" rx="7" stroke="#fff" stroke-opacity=".7" stroke-width="5"/>
     <rect x="${X0 + 18 * M + 1.5}" y="${Y0 + 18 * M + 1.5}" width="${M - 3}" height="${M - 3}" rx="3" fill="#fff"/>
     <g clip-path="url(#qa-clip)"><rect class="qa-scan" x="${fx}" y="${fy - 90}" width="${fs}" height="90" fill="url(#qa-scan)"/></g>
-    <g stroke="#7fdcc2" stroke-width="5" stroke-linecap="round" class="qa-frame">
+    <g stroke="#c4b5fd" stroke-width="5" stroke-linecap="round" class="qa-frame">
       ${corner(`M${fx - 18} ${fy - 18 + k}V${fy - 18}H${fx - 18 + k}`)}${corner(`M${fx + fs + 18 - k} ${fy - 18}H${fx + fs + 18}V${fy - 18 + k}`)}
       ${corner(`M${fx - 18} ${fy + fs + 18 - k}V${fy + fs + 18}H${fx - 18 + k}`)}${corner(`M${fx + fs + 18 - k} ${fy + fs + 18}H${fx + fs + 18}V${fy + fs + 18 - k}`)}
     </g>
   </g>
-  <g fill="#7fdcc2"><rect class="qa-f qa-f1" x="250" y="230" width="12" height="12" rx="2"/><rect class="qa-f qa-f2" x="700" y="700" width="10" height="10" rx="2"/><rect class="qa-f qa-f3" x="290" y="640" width="8" height="8" rx="2"/><rect class="qa-f qa-f4" x="720" y="200" width="9" height="9" rx="2"/></g>
+  <g fill="#c4b5fd"><rect class="qa-f qa-f1" x="250" y="230" width="12" height="12" rx="2"/><rect class="qa-f qa-f2" x="700" y="700" width="10" height="10" rx="2"/><rect class="qa-f qa-f3" x="290" y="640" width="8" height="8" rx="2"/><rect class="qa-f qa-f4" x="720" y="200" width="9" height="9" rx="2"/></g>
 </svg>`;
   return qrArtCache;
 }
